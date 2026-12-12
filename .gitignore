@@ -1,0 +1,12 @@
+# data (provided by the course, not redistributed)
+data/*.json
+data/category_taxonomy.txt
+# large intermediate artifacts (see README for the download link)
+cache/
+models/
+# submissions are reproducible from the code
+submissions/*.csv
+!submissions/.gitkeep
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store

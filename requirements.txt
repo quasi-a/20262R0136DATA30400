@@ -1,0 +1,13 @@
+# Course environment (assignment_release/environment.yml) + lightgbm
+# python 3.9+, a CUDA GPU is strongly recommended for v04-v08
+numpy==1.23.5
+pandas==1.5.3
+scikit-learn==1.1.3
+scipy==1.9.3
+torch>=2.0
+transformers==4.41.0
+matplotlib
+tqdm
+lightgbm>=4.0
+jupyter
+nbconvert
