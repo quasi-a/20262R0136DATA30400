@@ -7,6 +7,9 @@ Dense retrieval utilities (P2a / P4b style):
   - weighted reciprocal-rank fusion (P4b hybrid retriever)
 """
 import contextlib
+import json
+import os
+from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -39,6 +42,17 @@ def empty_cache():
         torch.mps.empty_cache()
 
 
+def model_prefixes(name_or_path):
+    """E5 models expect 'query: ' / 'passage: ' prefixes. Fine-tuned checkpoints store theirs in prefix.json."""
+    p = Path(str(name_or_path)) / "prefix.json"
+    if p.exists():
+        d = json.load(open(p))
+        return d["query"], d["doc"]
+    if "e5" in str(name_or_path).lower():
+        return "query: ", "passage: "
+    return "", ""
+
+
 def mean_pooling(last_hidden_state, attention_mask):
     m = attention_mask.unsqueeze(-1).to(last_hidden_state.dtype)
     return (last_hidden_state * m).sum(1) / m.sum(1).clamp(min=1e-9)
@@ -50,10 +64,15 @@ class Encoder:
         self.model = AutoModel.from_pretrained(name_or_path).to(device).eval()
         self.device = device
         self.fp16 = fp16 and device == "cuda"
+        self.q_prefix, self.d_prefix = model_prefixes(name_or_path)
 
     @torch.no_grad()
-    def encode(self, texts, max_len=256, batch_size=128, desc="encode"):
-        """Mean-pooled embeddings (float32 numpy). Texts are sorted by length for fast batching."""
+    def encode(self, texts, max_len=256, batch_size=128, desc="encode", kind="doc"):
+        """Mean-pooled embeddings (float32 numpy). Texts are sorted by length for fast batching.
+        kind='query' / 'doc' adds the model's prefix (E5); no-op for Contriever."""
+        pre = self.q_prefix if kind == "query" else self.d_prefix
+        if pre:
+            texts = [pre + t for t in texts]
         order = np.argsort([-len(t) for t in texts])
         out = np.zeros((len(texts), self.model.config.hidden_size), np.float32)
         for s in tqdm(range(0, len(texts), batch_size), desc=desc):
@@ -68,7 +87,7 @@ class Encoder:
     def encode_reviews(self, insts, review_fn, max_len=128, batch_size=256):
         """Encode every review separately -> array [n_instances, 5, dim]."""
         flat = [r for t in insts for r in review_fn(t)]
-        E = self.encode(flat, max_len=max_len, batch_size=batch_size, desc="encode reviews")
+        E = self.encode(flat, max_len=max_len, batch_size=batch_size, desc="encode reviews", kind="query")
         return E.reshape(len(insts), -1, E.shape[1])
 
 

@@ -23,7 +23,8 @@ from torch.utils.data import Dataset, DataLoader
 from tqdm.auto import tqdm
 from transformers import AutoModel, AutoTokenizer, get_linear_schedule_with_warmup
 
-from dense import mean_pooling, DEVICE, amp_ctx
+from dense import mean_pooling, DEVICE, amp_ctx, model_prefixes
+import json
 
 
 class BiEncoder(nn.Module):
@@ -50,14 +51,14 @@ class ReviewSetDataset(Dataset):
         return self.ex[i]
 
 
-def make_collate(tok, doc_texts, n_hard, min_reviews, q_len, d_len, rng):
+def make_collate(tok, doc_texts, n_hard, min_reviews, q_len, d_len, rng, q_prefix="", d_prefix=""):
     def collate(batch):
         reviews, seg, docs, doc_ids, gold = [], [], [], [], []
         for b, ex in enumerate(batch):
             rv = [r for r in ex["reviews"] if r] or [""]
             k = rng.randint(min(min_reviews, len(rv)), len(rv))
             for r in rng.sample(rv, k):
-                reviews.append(r); seg.append(b)
+                reviews.append(q_prefix + r); seg.append(b)
             gold.append(ex["pos"])
         doc_ids = list(gold)                                    # positives first (in-batch negatives)
         for ex in batch:
@@ -65,7 +66,7 @@ def make_collate(tok, doc_texts, n_hard, min_reviews, q_len, d_len, rng):
                 pool = [h for h in (ex.get("hard") or []) if h != ex["pos"]]
                 doc_ids += rng.sample(pool, min(n_hard, len(pool))) if pool else []
         q = tok(reviews, padding=True, truncation=True, max_length=q_len, return_tensors="pt")
-        d = tok([doc_texts[i] for i in doc_ids], padding=True, truncation=True, max_length=d_len, return_tensors="pt")
+        d = tok([d_prefix + doc_texts[i] for i in doc_ids], padding=True, truncation=True, max_length=d_len, return_tensors="pt")
         return q, torch.tensor(seg), d, torch.tensor(doc_ids), torch.tensor(gold)
     return collate
 
@@ -76,10 +77,11 @@ def train_biencoder(model_name, examples, doc_texts, out_dir, epochs=2, batch_si
     rng = random.Random(seed)
     torch.manual_seed(seed)
     tok = AutoTokenizer.from_pretrained(model_name)
+    q_prefix, d_prefix = model_prefixes(model_name)
     model = BiEncoder(model_name, grad_ckpt=grad_ckpt).to(device).train()
     g = torch.Generator(); g.manual_seed(seed)
     loader = DataLoader(ReviewSetDataset(examples), batch_size=batch_size, shuffle=True, drop_last=True,
-                        generator=g, collate_fn=make_collate(tok, doc_texts, n_hard, min_reviews, q_len, d_len, rng))
+                        generator=g, collate_fn=make_collate(tok, doc_texts, n_hard, min_reviews, q_len, d_len, rng, q_prefix, d_prefix))
     total = epochs * len(loader) if max_steps is None else min(max_steps, epochs * len(loader))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     sch = get_linear_schedule_with_warmup(opt, math.ceil(total * warmup_ratio), total)
@@ -124,4 +126,6 @@ def train_biencoder(model_name, examples, doc_texts, out_dir, epochs=2, batch_si
             break
     model.enc.save_pretrained(out_dir)
     tok.save_pretrained(out_dir)
+    with open(f"{out_dir}/prefix.json", "w") as f:            # so the fine-tuned checkpoint keeps E5 prefixes
+        json.dump({"query": q_prefix, "doc": d_prefix}, f)
     return hist
