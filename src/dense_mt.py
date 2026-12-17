@@ -174,3 +174,29 @@ def predict_aspects(model_dir, E, bs=4096, device="cpu"):
              for s in range(0, len(E), bs)]
         out[a] = np.concatenate(P)
     return out
+
+
+def fit_heads_frozen(out_dir, Xq, yq, Xd, yd, meta, epochs=8, lr=1e-3, bs=512, seed=42, device="cpu"):
+    """Decoupled variant: train the aspect heads on FROZEN embeddings (queries: mean of raw review embeddings,
+    documents: raw product embeddings), so the retrieval embedding is shaped by the ranking loss only.
+    Labels use IGNORE (-100) where an aspect is unknown. Saves the heads next to the encoder."""
+    torch.manual_seed(seed)
+    h = Xq.shape[1]
+    heads = nn.ModuleDict({a: nn.Linear(h, n) for a, n in meta["sizes"].items()}).to(device)
+    X = torch.tensor(np.concatenate([Xq, Xd]), dtype=torch.float32)
+    Y = torch.tensor(np.concatenate([yq, yd]), dtype=torch.long)
+    opt = torch.optim.AdamW(heads.parameters(), lr=lr, weight_decay=1e-4)
+    g = torch.Generator(); g.manual_seed(seed)
+    for ep in range(epochs):
+        perm = torch.randperm(len(X), generator=g); tot = 0.0
+        for s in range(0, len(X), bs):
+            i = perm[s:s + bs]; x = X[i].to(device); y = Y[i].to(device); loss = 0.0; n = 0
+            for a_i, a in enumerate(meta["aspects"]):
+                if (y[:, a_i] != IGNORE).any():
+                    loss = loss + F.cross_entropy(heads[a](x), y[:, a_i], ignore_index=IGNORE); n += 1
+            loss = loss / max(n, 1)
+            opt.zero_grad(); loss.backward(); opt.step(); tot += float(loss.detach()) * len(i)
+        print(f"  heads epoch {ep + 1}/{epochs}: loss {tot / len(X):.3f}")
+    torch.save(heads.cpu().state_dict(), f"{out_dir}/aspect_heads.pt")
+    with open(f"{out_dir}/aspect_meta.json", "w") as f:
+        json.dump({"aspects": meta["aspects"], "sizes": meta["sizes"]}, f)
