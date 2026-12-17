@@ -52,15 +52,38 @@ src/           shared code
   dense_mt.py    bi-encoder with category / brand heads                           (v14)
   colbert.py     late interaction (MaxSim)                                        (v15)
   deconflict.py  test-set deconfliction                                           (v17)
-notebooks/     v01 ... v17, one per step (see below)
-scripts/       aws_v18_kfold.py: 5-fold experiment on a GPU server (dev R@10 0.658, worse than v16, not used)
+notebooks/     v01 ... v18, one per step (see below)
+scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVIDIA L4)
+  aws_v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
+  aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (running)
+  aws_v20_selftrain_ce.py   self-training round for the v19 cross-encoder with pseudo-labelled test queries (next)
 cache/ models/ intermediate files (created automatically, not in git)
 submissions/   one csv per version + the final <studentID>_final.csv
 figures/       figures and tables for the report
 run_all.sh     runs everything in the right order
 ```
 
-Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file).
+Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used).
+
+## What I am trying now (v19, v20)
+
+When I looked at the errors again, 79% of the wrong top-1 products were in the same leaf category as the gold product.
+So the category is usually right, and the hard part is telling look-alike products of one category apart.
+I also checked using the category as the first filter: keeping only the query's top-10 predicted leaves keeps the
+gold for 97.4% of dev queries but needs about 1,300 candidates, and adding a category score to the final ranking
+lowered dev R@10. So in v19 I use the category for training instead:
+
+* **v19 bi-encoder (multi-task).** InfoNCE plus leaf-category heads on the query and product embeddings
+  (weight 0.2 decayed to 0). One hard negative per query is another product of the same leaf.
+  Dev R@10 0.561 alone (weaker than the v14 encoder, so it is only an extra feature).
+  The category-filter pipeline with this encoder gets 0.553 (top-10 leaves), slightly below no filter.
+* **v19 cross-encoder (per review, listwise).** Reads one review with the product text, so no review is cut,
+  and averages the 5 review scores. Trained with a listwise softmax loss over groups of 16
+  (gold + 10 retrieval negatives + 5 same-leaf negatives).
+* **v20 self-training.** Confident test queries (dev precision >= 0.9 at that confidence, one product used once)
+  get pseudo labels, and the v19 cross-encoder trains one more epoch on fit + pseudo-labelled test queries.
+
+The new scores are stacked with the v16 LambdaMART score (5-fold CV on dev), then v17 and v13 run as before.
 
 ## How to reproduce
 
