@@ -11,8 +11,8 @@ for f in data/catalog.json data/train_gold.json data/test_queries.json data/cate
 done
 
 cd notebooks
-# v13 (review-neighbour transfer) runs last: it post-processes the best available ranking (v16 > v12 > v09).
-for nb in v01_*.ipynb v02_*.ipynb v03_*.ipynb v04_*.ipynb v05_*.ipynb v06_*.ipynb v07_*.ipynb v08_*.ipynb v09_*.ipynb v10_*.ipynb v11_*.ipynb v12_*.ipynb v14_*.ipynb v15_*.ipynb v16_*.ipynb v13_*.ipynb; do
+# v13 (review-neighbour transfer) runs last: it post-processes the best available ranking (v17 > v16 > v12 > v09).
+for nb in v01_*.ipynb v02_*.ipynb v03_*.ipynb v04_*.ipynb v05_*.ipynb v06_*.ipynb v07_*.ipynb v08_*.ipynb v09_*.ipynb v10_*.ipynb v11_*.ipynb v12_*.ipynb v14_*.ipynb v15_*.ipynb v16_*.ipynb v17_*.ipynb v13_*.ipynb; do
   echo "=================== running $nb ==================="
   jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "$nb"
 done
