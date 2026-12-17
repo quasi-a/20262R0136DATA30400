@@ -1,0 +1,27 @@
+# v18 5-fold run on AWS SageMaker (ml.g6.2xlarge, NVIDIA L4 24GB), 2026-12-17
+# The instance was stopped twice by the course autostop script (it only counts kernels that belong to a notebook
+# session), so the run was resumed twice; finished stages are reused from cache/ and models/.
+[   0.0 min] train 20000 (dev 2000), test 19858, catalog 50000
+[   1.5 min] BM25 done
+[   5.5 min] zero-shot embeddings done
+[  31.2 min] fold 0: trained on 16000 queries, loss 1.192 -> 0.443
+=== restart 1
+[   0.1 min] train 20000 (dev 2000), test 19858, catalog 50000
+[   1.2 min] fold 0: model already trained, reusing models/v18_fold0
+[   4.3 min] fold 0: embeddings done
+[  30.3 min] fold 1: trained on 16000 queries, loss 1.194 -> 0.421
+[  33.3 min] fold 1: embeddings done
+[  59.3 min] fold 2: trained on 16000 queries, loss 1.209 -> 0.421
+=== restart 2
+[   0.1 min] train 20000 (dev 2000), test 19858, catalog 50000
+[   1.4 min] fold 2: model already trained, reusing models/v18_fold2
+[   4.5 min] fold 2: embeddings done
+[  30.0 min] fold 3: trained on 16000 queries, loss 1.219 -> 0.438
+[  33.0 min] fold 3: embeddings done
+[  58.4 min] fold 4: trained on 16000 queries, loss 1.188 -> 0.429
+[  61.4 min] fold 4: embeddings done
+[  61.8 min] candidates: train recall@150 0.9435
+[  62.0 min] train features (20000, 150, 12)
+[  63.7 min] LTR OOF R@10: all train 0.6612 | dev 0.6575 (v16: 0.7165) | rounds 189
+[  65.1 min] saved cache/ltr18_scores.npz
+DONE

@@ -12,7 +12,9 @@ Stages (each skipped when its output already exists, so the script can be restar
   4. candidates (BM25 top-100 + dense top-100) and features, LambdaMART 5-fold CV on 20k queries,
      test scores averaged over the 5 dense models                    -> cache/ltr18_scores.npz
 
-Usage (from the project root):  nohup python scripts/aws_v18_kfold.py > logs/v18.log 2>&1 &
+Usage (from the project root):  python scripts/aws_v18_kfold.py >> logs/v18.log 2>&1
+On SageMaker run it from a notebook cell (a kernel inside a notebook session), otherwise the idle autostop stops the instance.
+Result: dev R@10 0.6575 (v16: 0.7165), so it is not part of the final pipeline. Log: logs/v18_aws.log
 """
 import os, sys, json, time, gc
 from pathlib import Path
@@ -80,8 +82,11 @@ for f in range(N_FOLDS):
     ex = [{"reviews": review_texts(train[i]), "pos": int(gold[i]),
            "hard": [int(x) for x in BM["tr_idx"][i][:30] if x != gold[i]]} for i in tr_rows]
     out = ROOT / "models" / f"v18_fold{f}"
-    hist = train_biencoder(BASE, ex, doc_texts, str(out), seed=42 + f, **CFG)
-    log(f"fold {f}: trained on {len(ex)} queries, loss {np.mean(hist[:50]):.3f} -> {np.mean(hist[-50:]):.3f}")
+    if (out / "config.json").exists() and (out / "prefix.json").exists():
+        log(f"fold {f}: model already trained, reusing {out}")
+    else:
+        hist = train_biencoder(BASE, ex, doc_texts, str(out), seed=42 + f, **CFG)
+        log(f"fold {f}: trained on {len(ex)} queries, loss {np.mean(hist[:50]):.3f} -> {np.mean(hist[-50:]):.3f}")
     gc.collect(); torch.cuda.empty_cache()
     encode_all(str(out), f"f{f}", np.where(fold == f)[0])
     log(f"fold {f}: embeddings done")

@@ -53,7 +53,7 @@ src/           shared code
   colbert.py     late interaction (MaxSim)                                        (v15)
   deconflict.py  test-set deconfliction                                           (v17)
 notebooks/     v01 ... v17, one per step (see below)
-scripts/       aws_v18_kfold.py: 5-fold experiment on a GPU server (not part of the final score yet)
+scripts/       aws_v18_kfold.py: 5-fold experiment on a GPU server (dev R@10 0.658, worse than v16, not used)
 cache/ models/ intermediate files (created automatically, not in git)
 submissions/   one csv per version + the final <studentID>_final.csv
 figures/       figures and tables for the report
