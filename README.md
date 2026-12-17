@@ -56,7 +56,11 @@ notebooks/     v01 ... v18, one per step (see below)
 scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVIDIA L4)
   aws_v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
   aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (running)
-  aws_v20_selftrain_ce.py   self-training round for the v19 cross-encoder with pseudo-labelled test queries (next)
+  aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) trained on fit + pseudo-labelled test queries (next)
+  aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
+  aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
+  aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
+  aws_chain_after_v19.sh    runs stack -> v17 -> v13 -> pseudo labels -> v20 -> stack -> v17 -> v13 in one go
 cache/ models/ intermediate files (created automatically, not in git)
 submissions/   one csv per version + the final <studentID>_final.csv
 figures/       figures and tables for the report
@@ -80,8 +84,14 @@ lowered dev R@10. So in v19 I use the category for training instead:
 * **v19 cross-encoder (per review, listwise).** Reads one review with the product text, so no review is cut,
   and averages the 5 review scores. Trained with a listwise softmax loss over groups of 16
   (gold + 10 retrieval negatives + 5 same-leaf negatives).
-* **v20 self-training.** Confident test queries (dev precision >= 0.9 at that confidence, one product used once)
-  get pseudo labels, and the v19 cross-encoder trains one more epoch on fit + pseudo-labelled test queries.
+* **v20 second cross-encoder + self-training.** The most confident test queries get pseudo labels (the same share
+  of queries as on dev where top-1 precision is >= 0.80, about 3.8%, one product used once). A larger cross-encoder
+  (ms-marco-electra-base) is trained with the same per-review listwise loss on fit + these test queries,
+  and its score is added as one more feature in the stack.
+
+The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
+very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).
+I switched to `longest_first` and restarted; the bi-encoder part was saved, so it did not have to run again.
 
 The new scores are stacked with the v16 LambdaMART score (5-fold CV on dev), then v17 and v13 run as before.
 

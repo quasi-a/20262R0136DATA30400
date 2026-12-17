@@ -1,12 +1,12 @@
-"""v20 — self-training round for the per-review cross-encoder (run on the AWS GPU notebook after v19).
+"""v20 — second per-review cross-encoder (ELECTRA-base) with self-training (run on the AWS GPU notebook after v19).
 
 Idea (P2c self-training, applied to ranking): the v19 pipeline is confident about part of the test set. Those
 test instances get their top-1 product as a pseudo label (chosen so that the dev precision at the same confidence
-is >= 0.9, and after the one-to-one deconfliction so that no product is used twice). The v19 cross-encoder is then
-trained for one more epoch on fit + pseudo-labelled test groups, which adapts it to the test reviews, and the
-dev / test candidates are re-scored.
+is >= 0.8, each product used once). A second, larger cross-encoder (ms-marco-electra-base, 110M) is trained with the
+same per-review listwise setup on fit + pseudo-labelled test groups. It sees the test reviews during training, and
+as a different model it makes different mistakes from the v19 MiniLM, so both scores go into the stacked ranker.
 
-Input:  models/v19_ce, cache/v19_scores.npz (candidates), cache/v20_pseudo.json ({"rows": [...], "items": [...]})
+Input:  cache/v19_scores.npz (candidates), cache/v20_pseudo.json ({"rows": [...], "items": [...]})
 Output: models/v20_ce, cache/v20_scores.npz (dev_ce, test_ce on the same candidates as v19)
 Usage (from the project root, inside a notebook cell on SageMaker):
     python scripts/aws_v20_selftrain_ce.py >> logs/v20.log 2>&1
@@ -24,7 +24,8 @@ SEED = 42
 random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED); torch.cuda.manual_seed_all(SEED)
 DEV = "cuda"; t0 = time.time()
 def log(*a): print(f"[{(time.time() - t0) / 60:6.1f} min]", *a, flush=True)
-CE = dict(q_per_step=2, group=16, lr=1e-5, r_len=160, max_len=384, topk=50, max_minutes=10 if SMOKE else 240)
+CE_BASE = "cross-encoder/ms-marco-electra-base"
+CE = dict(q_per_step=1, group=16, lr=2e-5, r_len=160, max_len=384, topk=30, max_minutes=10 if SMOKE else 240)
 
 catalog, train, test, taxonomy = load_all()
 fit, dev = make_split(train)
@@ -42,18 +43,18 @@ if SMOKE:
 log(f"pseudo-labelled test instances: {len(p_rows)}; fit instances: {len(fit_rows)}")
 BM = dict(np.load(CACHE_DIR / "v18_bm25.npz"))
 
-tok = AutoTokenizer.from_pretrained(MODEL_DIR / "v19_ce")
+tok = AutoTokenizer.from_pretrained(CE_BASE)
 def pairs(revs, items):
     a, b = [], []
     for i in items:
         for r in revs: a.append(" ".join(r.split()[:CE["r_len"]])); b.append(DOCS[i])
     return a, b
 def batch(a, b):
-    return tok(a, b, padding=True, truncation="only_second", max_length=CE["max_len"], return_tensors="pt").to(DEV)
+    return tok(a, b, padding=True, truncation="longest_first", max_length=CE["max_len"], return_tensors="pt").to(DEV)
 
 OUT_DIR = MODEL_DIR / "v20_ce"
 if not (OUT_DIR / "config.json").exists():
-    ce = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR / "v19_ce").to(DEV).train(); ce.gradient_checkpointing_enable()
+    ce = AutoModelForSequenceClassification.from_pretrained(CE_BASE).to(DEV).train(); ce.gradient_checkpointing_enable()
     # one example = (reviews, gold item, negative pool)
     ex = []
     for r in fit_rows:

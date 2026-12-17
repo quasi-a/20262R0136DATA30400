@@ -223,7 +223,7 @@ def pairs(revs, items):
     return a, b
 def ce_batch(a, b):
     a = [" ".join(x.split()[:CE["r_len"]]) for x in a]
-    return ctok(a, b, padding=True, truncation="only_second", max_length=CE["max_len"], return_tensors="pt").to(DEV)
+    return ctok(a, b, padding=True, truncation="longest_first", max_length=CE["max_len"], return_tensors="pt").to(DEV)
 
 if not (CE_DIR / "config.json").exists():
     ce = AutoModelForSequenceClassification.from_pretrained(CE_BASE).to(DEV).train()
