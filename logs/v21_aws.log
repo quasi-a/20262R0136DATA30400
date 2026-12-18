@@ -1,0 +1,16 @@
+[   0.1 min] pseudo-labelled test instances: 2885; fit instances: 18000
+[  15.9 min] v21 step 1000/10442 loss 1.218
+[  31.8 min] v21 step 2000/10442 loss 1.132
+[  47.5 min] v21 step 3000/10442 loss 1.247
+[  63.3 min] v21 step 4000/10442 loss 1.176
+[  79.1 min] v21 step 5000/10442 loss 1.324
+[  94.9 min] v21 step 6000/10442 loss 1.149
+[ 100.1 min] v21 CE trained 6331 steps: loss 1.103 -> 1.267   (100 min limit)
+[ 116.5 min] v21 CE alone on stack top-60: dev R@10 0.6960
+[ 280.5 min] saved cache/v21_scores.npz
+[ 280.5 min] dev R@10: v19 stack 0.7405 | + v21 CE (5-fold CV) 0.7430 (rounds 23)
+[ 280.6 min] saved ltr21_scores.npz (v21 stack)
+DONE
+--- v17 (g=3): calibrated T = 0.277 (dev NLL 2.890); top-1 shared with another query: dev 0.045, test 0.371 -> 0.142 after
+--- v13: input dev R@10 0.7430, R@100 0.9475; items inserted 4,553 (22.9% of test queries)
+-> 2022320320_final11.csv   Kaggle public 0.77510 (final10: 0.77903)

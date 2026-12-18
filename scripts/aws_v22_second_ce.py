@@ -6,11 +6,13 @@ stack's top-60; v19: 0.712 on the hybrid top-50), and its loss went up (1.10 -> 
 v19's hybrid top-30 + same-leaf look-alikes are much harder than BM25's. v22 therefore
   * trains a NEW MiniLM-L12 cross-encoder with exactly v19's negatives (hybrid top-30 + 5 same-leaf products),
     a different seed, 2 epochs,
-  * adds the 2,885 pseudo-labelled test queries (stacked top-1 with dev precision >= 0.80), whose negatives are
-    the stack's own top-30 (the products the final ranker actually confuses),
+  * does NOT train on pseudo-labelled test queries any more: final11 (v21, which did) went up on dev (0.7405 ->
+    0.7430) but down on Kaggle (0.779 -> 0.775). A model that saw some test queries during training scores them
+    differently from dev queries, and the dev-trained stacker cannot see that. (The first v22 run with pseudo
+    labels was stopped after 20 minutes and restarted without them.)
   * scores the top-100 of the v19 stack (so every candidate that reaches the final ranker has a CE score),
-  * and stacks [v19 stack, v21 CE, v22 CE] with a LambdaMART (5-fold CV on dev). Falls back to the best of
-    ltr21 / ltr19 if it does not beat them on dev.
+  * and stacks [v19 stack, v22 CE] with a LambdaMART (5-fold CV on dev); falls back to the v19 stack if it does
+    not beat it on dev.
 Output: models/v22_ce, cache/v22_scores.npz, cache/ltr22_scores.npz
 Usage: python scripts/aws_v22_second_ce.py >> logs/v22.log 2>&1
 """
@@ -235,7 +237,7 @@ def ce_batch(a, b):
 
 if not (CE_DIR / "config.json").exists():
     ce = AutoModelForSequenceClassification.from_pretrained(CE_BASE).to(DEV).train(); ce.gradient_checkpointing_enable()
-    ex = [("f", int(r)) for r in fit_rows] + [("t", j) for j in range(len(p_rows))]
+    ex = [("f", int(r)) for r in fit_rows]   # no pseudo-labelled test queries: final11 showed they break the dev -> test link
     opt = torch.optim.AdamW(ce.parameters(), lr=CE["lr"], weight_decay=0.01)
     nsteps = (len(ex) // CE["q_per_step"]) * CE["epochs"]; sch = get_linear_schedule_with_warmup(opt, int(0.05 * nsteps), nsteps)
     scaler = torch.cuda.amp.GradScaler(); rng = random.Random(SEED + 1); step = 0; hist = []; t_ce = time.time()
@@ -302,7 +304,7 @@ if not OUT.exists():
 
 # ------------------------------------------------------------------ final stack: v19 stack + v21 CE + v22 CE
 from ltr import cv_lambdamart, fit_lambdamart
-W22 = np.load(OUT); W21 = np.load(CACHE_DIR / "v21_scores.npz") if (CACHE_DIR / "v21_scores.npz").exists() else None
+W22 = np.load(OUT); W21 = None   # v21 CE was trained on pseudo-labelled test queries -> left out
 z = lambda x: (x - x.mean(1, keepdims=True)) / (x.std(1, keepdims=True) + 1e-6)
 rk = lambda x: np.log1p(np.argsort(np.argsort(-x, 1), 1)).astype(np.float32)
 def pad(C, k=100):
@@ -315,7 +317,7 @@ def feats(S, C22, C21):
 r10 = lambda I, S: recall(np.take_along_axis(I, np.argsort(-S, 1), 1), g_dev, 10)
 T_s = T_s_e
 cands = {"v19 stack": (D_s, T_s)}
-if (CACHE_DIR / "ltr21_scores.npz").exists():
+if False:   # ltr21 left out (pseudo labels)
     L21 = np.load(CACHE_DIR / "ltr21_scores.npz")
     if np.array_equal(L21["dev_idx"][:NQ], D_idx): cands["ltr21"] = (L21["dev_oof"][:NQ], L21["test_score"][:NQ])
 for nm, (a, b) in cands.items(): log(f"dev R@10 {nm}: {r10(D_idx, a):.4f}")

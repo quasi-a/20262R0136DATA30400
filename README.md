@@ -40,6 +40,7 @@ The notebook-only pipeline (`run_all.sh`, no GPU server) gets 0.761.
 | v17 | v16 + deconfliction (g = 3) + v13 (best notebook-only result) | 0.761 |
 | v18 | 5-fold bi-encoder + LambdaMART on all 20k (AWS) | 0.695 |
 | **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
+| v21 | + v19 CE self-trained with test pseudo labels, re-stacked (final11) | 0.775 |
 
 Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook. The summary table is `figures/results_table_dev.csv` (v02 to v09) and `cache/v16_ablation.csv` (v16).
 
@@ -95,6 +96,8 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
 | v16 LambdaMART (41 features) | 0.7165 | |
 | stack v16 + v19 cross-encoder | **0.7405** | **0.779** (final10) |
 | v20 ELECTRA-base cross-encoder, alone | 0.6605 | stopped |
+| v21 CE (one more round, BM25 negatives + test pseudo labels), alone (top-60) | 0.696 | |
+| stack v19 stack + v21 CE | 0.7430 | 0.775 (final11) |
 
 * The bi-encoder with category heads was weak, and filtering by category lost more than it gained.
 * The per-review cross-encoder is the best single model I have. Reading one review at a time means no review is cut,
@@ -106,10 +109,12 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
   stacked ranking (before, products that only v16 found had no cross-encoder score).
   It came out weaker alone (0.696 on the stack's top-60), and its training loss went up (1.10 -> 1.27). My reading:
   the extra round used BM25 negatives, which are much easier than v19's (hybrid top-30 + same-leaf look-alikes),
-  so the model partly unlearned the hard cases. The stacker still decides whether it adds anything.
-* **v22 (next):** a second MiniLM-L12 per-review cross-encoder trained from scratch with v19's hard negatives,
-  a different seed, plus the pseudo-labelled test queries (their negatives = the stack's own top-30), scored on
-  the stack's top-100, then one LambdaMART over [v19 stack, v21 CE, v22 CE].
+  so the model partly unlearned the hard cases. The stack went up on dev (0.7430) but down on Kaggle (0.775).
+  I think the test pseudo labels broke the dev -> test link: a model that saw some test queries in training scores
+  test differently from dev, and the dev-trained stacker and the v17 temperature cannot see that.
+* **v22 (running):** a second MiniLM-L12 per-review cross-encoder trained from scratch with v19's hard negatives
+  and a different seed, **without** test pseudo labels, scored on the stack's top-100, then one LambdaMART over
+  [v19 stack, v22 CE] (v21 left out for the reason above).
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
 very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).
