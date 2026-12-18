@@ -65,6 +65,8 @@ scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVID
   aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) on fit + pseudo-labelled test queries (too slow, stopped)
   aws_v21_selftrain_ce.py   one more round for the v19 cross-encoder with pseudo labels, scored on the stack's top-60
   aws_chain_v21.sh          v21 -> v17 -> v13 (final11)
+  aws_v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives + pseudo labels), top-100, final stack
+  aws_chain_v22.sh          v22 -> v17 -> v13 (final12)
   aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
   aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
@@ -102,6 +104,12 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
 * **v21 (running):** the v19 cross-encoder trains one more round on fit + 2,885 pseudo-labelled test queries
   (stacked top-1 with dev precision >= 0.80 at that confidence, each product once), and scores the top-60 of the
   stacked ranking (before, products that only v16 found had no cross-encoder score).
+  It came out weaker alone (0.696 on the stack's top-60), and its training loss went up (1.10 -> 1.27). My reading:
+  the extra round used BM25 negatives, which are much easier than v19's (hybrid top-30 + same-leaf look-alikes),
+  so the model partly unlearned the hard cases. The stacker still decides whether it adds anything.
+* **v22 (next):** a second MiniLM-L12 per-review cross-encoder trained from scratch with v19's hard negatives,
+  a different seed, plus the pseudo-labelled test queries (their negatives = the stack's own top-30), scored on
+  the stack's top-100, then one LambdaMART over [v19 stack, v21 CE, v22 CE].
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
 very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).
