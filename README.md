@@ -68,6 +68,8 @@ scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVID
   aws_chain_v21.sh          v21 -> v17 -> v13 (final11)
   aws_v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives + pseudo labels), top-100, final stack
   aws_chain_v22.sh          v22 -> v17 -> v13 (final12)
+  aws_v23_third_ce.py       third per-review cross-encoder (other seed, description before features), stacked with v22
+  aws_chain_v23.sh          v23 -> v17 -> v13 (final13), the last GPU job before the AWS budget ends
   aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
   aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
