@@ -2,15 +2,19 @@
 
 Given five reviews of one product, I retrieve the correct product out of 50,000 catalog items (metric: Recall@10).
 
-**Best Kaggle public score: 0.761** (0.76110) (`submissions/2022320320_final.csv`, made by `run_all.sh`)
+**Best Kaggle public score: 0.779** (0.77903, `2022320320_final10.csv`: v19 cross-encoder stacked with v16, then v17 + v13).
+The notebook-only pipeline (`run_all.sh`, no GPU server) gets 0.761.
 
 ## My final method
 
 1. **Candidates.** Tuned BM25 (title x5, store x2, k1 = 3, b = 1) and a fine-tuned Contriever bi-encoder are merged with weighted RRF into 100 candidates. The bi-encoder encodes each review separately and averages the five vectors. I trained it in three rounds: InfoNCE with review dropout (v05), hard negatives + pseudo-labelled test queries (v06), and one more round plus category/brand heads trained on frozen embeddings (v14).
 2. **Re-ranking features.** Two cross-encoders fine-tuned with a listwise LTR loss (v08, v11), a ColBERT-style late-interaction model (v15), and category/brand agreement (v07, v14).
 3. **LambdaMART (v16).** LightGBM `lambdarank` on 41 features, trained on the dev split with 5-fold CV.
-4. **Test deconfliction (v17).** Every test instance is a different product, so products that many test queries rank high at the same time get a penalty (g = 3).
-5. **Review-neighbour insertion (v13).** About half of the test products are also training products. If a test query's reviews are very close to a training instance's reviews, I insert that training product into the top-10. The threshold is set without labels (local false-discovery rate with 95% bounds).
+4. **Per-review listwise cross-encoder + stacking (v19, on AWS).** A MiniLM-L12 cross-encoder reads one review and the
+   product at a time (mean over the 5 reviews), trained with a listwise softmax loss over 16 products including
+   same-category look-alikes. A second LambdaMART stacks its score with the v16 score (dev 0.7165 -> 0.7405).
+5. **Test deconfliction (v17).** Every test instance is a different product, so products that many test queries rank high at the same time get a penalty (g = 3).
+6. **Review-neighbour insertion (v13).** About half of the test products are also training products. If a test query's reviews are very close to a training instance's reviews, I insert that training product into the top-10. The threshold is set without labels (local false-discovery rate with 95% bounds).
 
 ## Kaggle public scores
 
@@ -33,7 +37,9 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 | v16 | LambdaMART v2 + v13 | 0.742 |
 | v17 | v16 + deconfliction (g = 2), no v13 | 0.750 |
 | v17 | v16 + deconfliction (g = 2) + v13 | 0.759 |
-| **v17** | **v16 + deconfliction (g = 3) + v13 (final)** | **0.761** |
+| v17 | v16 + deconfliction (g = 3) + v13 (best notebook-only result) | 0.761 |
+| v18 | 5-fold bi-encoder + LambdaMART on all 20k (AWS) | 0.695 |
+| **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
 
 Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook. The summary table is `figures/results_table_dev.csv` (v02 to v09) and `cache/v16_ablation.csv` (v16).
 
@@ -55,8 +61,10 @@ src/           shared code
 notebooks/     v01 ... v18, one per step (see below)
 scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVIDIA L4)
   aws_v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
-  aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (running)
-  aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) trained on fit + pseudo-labelled test queries (next)
+  aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (final10, 0.779)
+  aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) on fit + pseudo-labelled test queries (too slow, stopped)
+  aws_v21_selftrain_ce.py   one more round for the v19 cross-encoder with pseudo labels, scored on the stack's top-60
+  aws_chain_v21.sh          v21 -> v17 -> v13 (final11)
   aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
   aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
@@ -67,33 +75,42 @@ figures/       figures and tables for the report
 run_all.sh     runs everything in the right order
 ```
 
-Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used).
+Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used), v19 and v20 AWS runs (notebooks with the run logs; the code is in scripts/).
 
-## What I am trying now (v19, v20)
+## The AWS rounds (v19, v20, v21)
 
 When I looked at the errors again, 79% of the wrong top-1 products were in the same leaf category as the gold product.
 So the category is usually right, and the hard part is telling look-alike products of one category apart.
 I also checked using the category as the first filter: keeping only the query's top-10 predicted leaves keeps the
 gold for 97.4% of dev queries but needs about 1,300 candidates, and adding a category score to the final ranking
-lowered dev R@10. So in v19 I use the category for training instead:
+lowered dev R@10. So in v19 I used the category for training instead (lecture: infusing aspects by multi-task learning).
 
-* **v19 bi-encoder (multi-task).** InfoNCE plus leaf-category heads on the query and product embeddings
-  (weight 0.2 decayed to 0). One hard negative per query is another product of the same leaf.
-  Dev R@10 0.561 alone (weaker than the v14 encoder, so it is only an extra feature).
-  The category-filter pipeline with this encoder gets 0.553 (top-10 leaves), slightly below no filter.
-* **v19 cross-encoder (per review, listwise).** Reads one review with the product text, so no review is cut,
-  and averages the 5 review scores. Trained with a listwise softmax loss over groups of 16
-  (gold + 10 retrieval negatives + 5 same-leaf negatives).
-* **v20 second cross-encoder + self-training.** The most confident test queries get pseudo labels (the same share
-  of queries as on dev where top-1 precision is >= 0.80, about 3.8%, one product used once). A larger cross-encoder
-  (ms-marco-electra-base) is trained with the same per-review listwise loss on fit + these test queries,
-  and its score is added as one more feature in the stack.
+| Model (dev R@10, 2,000 queries) | dev | Kaggle |
+|---|---|---|
+| v19 bi-encoder with category heads, alone | 0.561 | |
+| category filter (top-10 leaves) + that bi-encoder | 0.553 | |
+| v19 per-review listwise cross-encoder, alone (top-50) | 0.712 | |
+| v16 LambdaMART (41 features) | 0.7165 | |
+| stack v16 + v19 cross-encoder | **0.7405** | **0.779** (final10) |
+| v20 ELECTRA-base cross-encoder, alone | 0.6605 | stopped |
+
+* The bi-encoder with category heads was weak, and filtering by category lost more than it gained.
+* The per-review cross-encoder is the best single model I have. Reading one review at a time means no review is cut,
+  and the listwise loss with same-leaf negatives trains exactly the hard case (look-alike products).
+* v20 (a 4x slower ELECTRA-base cross-encoder) saw only 35% of one epoch in 4 h and got 0.66, so I stopped it before
+  the 4.6 h of test scoring and used the GPU for v21.
+* **v21 (running):** the v19 cross-encoder trains one more round on fit + 2,885 pseudo-labelled test queries
+  (stacked top-1 with dev precision >= 0.80 at that confidence, each product once), and scores the top-60 of the
+  stacked ranking (before, products that only v16 found had no cross-encoder score).
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
 very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).
 I switched to `longest_first` and restarted; the bi-encoder part was saved, so it did not have to run again.
 
-The new scores are stacked with the v16 LambdaMART score (5-fold CV on dev), then v17 and v13 run as before.
+**Random forest check.** I also tried a random forest and extra trees instead of LambdaMART on the same 41 v16
+features (5-fold CV on dev): LambdaMART 0.709, random forest 0.706, extra trees 0.7115, rank blends 0.7075-0.7105.
+With 2,000 dev queries the standard error is about 0.01, so these are the same. The final learner is not the
+bottleneck; the features are, which is why I spent the GPU time on the cross-encoder.
 
 ## How to reproduce
 

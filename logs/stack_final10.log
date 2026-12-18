@@ -1,0 +1,18 @@
+candidate recall@150 dev: 0.9595
+v16 alone: 0.7165 | v19 dense alone: 0.5605 | CE alone: 0.712
+stack [all] dev R@10 (5-fold CV) 0.7400 rounds 54
+stack [v16+ce] dev R@10 (5-fold CV) 0.7405 rounds 37
+stack [v16+dense] dev R@10 (5-fold CV) 0.7215 rounds 35
+selected v16+ce 0.7405
+--- v17 deconfliction (g=3)
+top-1 shared with another query - dev: 0.055, test: 0.376
+calibrated T = 0.393 (dev NLL 2.729)
+queries whose top-10 set changed: 0.919; top-1 shared after: 0.135
+--- v13 neighbour insertion
+[input ranking (dev)] R@1: 0.4015 | R@9: 0.7240 | R@10: 0.7405 | R@100: 0.9475 | MRR@10: 0.5058
+dense neighbours: estimated share of test queries with a detectable same-product neighbour ~ 9.7%
+bm25 neighbours: estimated share ~ 10.1%
+items inserted: 4,545 (22.9% of test queries); expected Recall@10 gain on test (label-free estimate): +0.0225
+-> 2022320320_final10.csv   Kaggle public 0.77903
+--- pseudo labels for the next round
+dev precision >= 0.80 for the 14.8% most confident queries (top-1 prob >= 0.809) -> 2,885 test queries (14.5%)

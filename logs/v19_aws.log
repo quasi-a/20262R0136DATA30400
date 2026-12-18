@@ -1,0 +1,34 @@
+[   0.0 min] train 20000 (fit 18000, dev 2000), test 19858
+[   0.1 min] same-leaf negative pools ready, mean size 19.0
+[   0.1 min] B1 dense dev: R@10 0.5610 R@100 0.9015 (v14 dense: 0.6685 / 0.940)
+[   0.2 min] hybrid alpha=0.0: dev R@10 0.5610 R@100 0.9015
+[   0.2 min] hybrid alpha=0.1: dev R@10 0.5960 R@100 0.9230
+[   0.2 min] hybrid alpha=0.2: dev R@10 0.5990 R@100 0.9275
+[   0.2 min] hybrid alpha=0.3: dev R@10 0.6020 R@100 0.9320
+[   0.3 min] category heads: dev query leaf acc 0.729, dev product leaf acc 0.839
+[   0.3 min] A) filter by query top-5 leaves + B1 dense: filter recall 0.9590, dev R@10 0.5475
+[   0.4 min] A) filter by query top-10 leaves + B1 dense: filter recall 0.9795, dev R@10 0.5525
+[  16.1 min] B2 ep0 step 1000/18000 listwise loss 2.107
+[  32.1 min] B2 ep0 step 2000/18000 listwise loss 1.840
+[  48.0 min] B2 ep0 step 3000/18000 listwise loss 1.753
+[  63.9 min] B2 ep0 step 4000/18000 listwise loss 1.726
+[  79.8 min] B2 ep0 step 5000/18000 listwise loss 1.740
+[  95.6 min] B2 ep0 step 6000/18000 listwise loss 1.686
+[ 111.5 min] B2 ep0 step 7000/18000 listwise loss 1.788
+[ 127.4 min] B2 ep0 step 8000/18000 listwise loss 1.642
+[ 143.2 min] B2 ep0 step 9000/18000 listwise loss 1.651
+[ 159.0 min] B2 ep1 step 10000/18000 listwise loss 1.436
+[ 174.8 min] B2 ep1 step 11000/18000 listwise loss 1.566
+[ 190.6 min] B2 ep1 step 12000/18000 listwise loss 1.549
+[ 206.3 min] B2 ep1 step 13000/18000 listwise loss 1.425
+[ 222.1 min] B2 ep1 step 14000/18000 listwise loss 1.573
+[ 237.9 min] B2 ep1 step 15000/18000 listwise loss 1.478
+[ 253.7 min] B2 ep1 step 16000/18000 listwise loss 1.474
+[ 269.5 min] B2 ep1 step 17000/18000 listwise loss 1.380
+[ 285.3 min] B2 ep1 step 18000/18000 listwise loss 1.429
+[ 285.3 min] B2 trained 18000 steps: loss 2.525 -> 1.483
+[ 298.9 min] B2 CE alone on hybrid top-50: dev R@10 0.7120 (v11 CE: 0.6625)
+[ 434.0 min] saved cache/v19_scores.npz
+DONE
+(B1 bi-encoder trained in the first run: loss 1.636 -> 0.558, aux 12.35 -> 1.73, 55 min. That run crashed after 1,000
+ cross-encoder steps on a tokenizer truncation error; the restart reused the saved bi-encoder and embeddings.)

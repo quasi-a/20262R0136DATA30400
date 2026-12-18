@@ -1,0 +1,11 @@
+[   0.1 min] pseudo-labelled test instances: 2885; fit instances: 18000
+[  32.7 min] v20 step 1000/20885 loss 1.745
+[  65.1 min] v20 step 2000/20885 loss 1.721
+[  97.6 min] v20 step 3000/20885 loss 1.820
+[ 130.1 min] v20 step 4000/20885 loss 1.589
+[ 162.5 min] v20 step 5000/20885 loss 1.896
+[ 194.9 min] v20 step 6000/20885 loss 2.109
+[ 227.4 min] v20 step 7000/20885 loss 1.760
+[ 240.2 min] v20 CE trained 7395 steps: loss 2.645 -> 1.679   (4 h time limit, only 35% of one epoch)
+[ 268.2 min] v20 CE alone dev R@10 0.6605
+stopped during test scoring (would take ~4.6 h more for a model weaker than v19's MiniLM)
