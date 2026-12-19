@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from data import *
 from ltr import cv_lambdamart, fit_lambdamart, recall_from_scores, zscore_rows
+set_seed(42, use_torch=False)   # fixed seeds; LightGBM also uses seed=42 (src/ltr.py)
 
 USE_V20 = os.environ.get('USE_V20') == '1'
 OUT_NAME = 'ltr20_scores.npz' if USE_V20 else 'ltr19_scores.npz'

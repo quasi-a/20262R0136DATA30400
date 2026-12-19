@@ -23,6 +23,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np
 
 from data import load_all, make_split, clean_text, item_text, query_text, review_texts, CACHE_DIR, SMOKE
+from data import set_seed
+set_seed(42)   # Python, NumPy, PyTorch (CPU and CUDA)
 
 N_FOLDS = 5
 CFG = dict(epochs=3, batch_size=64, lr=2e-5, temperature=0.05, n_hard=1, min_reviews=3, q_len=128, d_len=256,

@@ -30,6 +30,7 @@ import json, collections
 import numpy as np
 from data import *
 from deconflict import calibrate_temperature, deconflict
+set_seed(42, use_torch=False)   # fixed seeds (this step uses no PyTorch)
 
 G = float(os.environ.get("V17_G", "3.0"))
 catalog, train, test, taxonomy = load_all()
