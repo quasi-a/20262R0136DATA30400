@@ -1,19 +1,15 @@
-"""v21 — self-training round for the v19 per-review cross-encoder, scored on the stacked v19 candidates.
+"""v20 — second per-review cross-encoder (ELECTRA-base) with self-training (run on the AWS GPU notebook after v19).
 
-What I learned from final10: the v19 MiniLM cross-encoder alone reaches dev R@10 0.712 (better than the 41-feature
-v16 LambdaMART, 0.7165, is only a little more) and the stack of both gets 0.7405. The v20 ELECTRA-base cross-encoder
-was too slow: in 4 h it saw only 7.4k queries and got 0.66, so I stopped it. Two things were still missing:
-  1. the v19 cross-encoder only scored the v19 hybrid top-50, so products that v16 found but v19 did not had no CE
-     score in the stack. Here it scores the top-60 of the stacked ranking instead.
-  2. the model never saw test reviews. 2,885 test queries whose stacked top-1 is very confident (dev precision >= 0.8
-     at that confidence, each product once) get a pseudo label and the v19 model trains one more round on
-     fit + these queries (lr 1e-5), like the self-training in P2c / v06.
-Then a second LambdaMART stacks [v19 stack score, its rank, new CE score, its rank, z-scores] with 5-fold CV on dev;
-if that is not better than the v19 stack, the v19 stack is kept.
+Idea (P2c self-training, applied to ranking): the v19 pipeline is confident about part of the test set. Those
+test instances get their top-1 product as a pseudo label (chosen so that the dev precision at the same confidence
+is >= 0.8, each product used once). A second, larger cross-encoder (ms-marco-electra-base, 110M) is trained with the
+same per-review listwise setup on fit + pseudo-labelled test groups. It sees the test reviews during training, and
+as a different model it makes different mistakes from the v19 MiniLM, so both scores go into the stacked ranker.
 
-Input:  models/v19_ce, cache/ltr19_scores.npz, cache/v20_pseudo.json, cache/v18_bm25.npz
-Output: models/v21_ce, cache/v21_scores.npz, cache/ltr21_scores.npz
-Usage:  python scripts/aws_v21_selftrain_ce.py >> logs/v21.log 2>&1
+Input:  cache/v19_scores.npz (candidates), cache/v20_pseudo.json ({"rows": [...], "items": [...]})
+Output: models/v20_ce, cache/v20_scores.npz (dev_ce, test_ce on the same candidates as v19)
+Usage (from the project root):
+    python scripts/v20_selftrain_ce.py >> logs/v20.log 2>&1
 """
 import os, sys, time, json, random, gc
 from pathlib import Path
@@ -28,9 +24,8 @@ SEED = 42
 random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED); torch.cuda.manual_seed_all(SEED)
 DEV = "cuda"; t0 = time.time()
 def log(*a): print(f"[{(time.time() - t0) / 60:6.1f} min]", *a, flush=True)
-CE_BASE = str(MODEL_DIR / "v19_ce")
-CE = dict(q_per_step=2, group=16, lr=1e-5, r_len=160, max_len=384, topk=60, max_minutes=10 if SMOKE else 100)
-KC = 100   # candidates kept from the v19 stack
+CE_BASE = "cross-encoder/ms-marco-electra-base"
+CE = dict(q_per_step=1, group=16, lr=2e-5, r_len=160, max_len=384, topk=30, max_minutes=10 if SMOKE else 240)
 
 catalog, train, test, taxonomy = load_all()
 fit, dev = make_split(train)
@@ -40,9 +35,7 @@ fit_rows = np.array([rows[t["query_id"]] for t in fit]); gold = np.array([id2idx
 def doc_text(c):
     return ". ".join(x for x in [clean_text(c["title"]), clean_text(c["store"]), clean_text(c["features"]), clean_text(c["description"])] if x)
 DOCS = [doc_text(c) for c in catalog]
-L = dict(np.load(CACHE_DIR / "ltr19_scores.npz"))
-def order(I, S): return np.take_along_axis(I, np.argsort(-S, 1), 1)[:, :KC], -np.sort(-S, 1)[:, :KC]
-D_idx, D_s = order(L["dev_idx"], L["dev_oof"]); T_idx, T_s = order(L["test_idx"], L["test_score"])
+V = dict(np.load(CACHE_DIR / "v19_scores.npz"))
 P = json.load(open(CACHE_DIR / "v20_pseudo.json"))
 p_rows, p_items = np.array(P["rows"]), np.array(P["items"])
 if SMOKE:
@@ -59,7 +52,7 @@ def pairs(revs, items):
 def batch(a, b):
     return tok(a, b, padding=True, truncation="longest_first", max_length=CE["max_len"], return_tensors="pt").to(DEV)
 
-OUT_DIR = MODEL_DIR / "v21_ce"
+OUT_DIR = MODEL_DIR / "v20_ce"
 if not (OUT_DIR / "config.json").exists():
     ce = AutoModelForSequenceClassification.from_pretrained(CE_BASE).to(DEV).train(); ce.gradient_checkpointing_enable()
     # one example = (reviews, gold item, negative pool)
@@ -67,7 +60,7 @@ if not (OUT_DIR / "config.json").exists():
     for r in fit_rows:
         ex.append((review_texts(train[r]), int(gold[r]), [int(i) for i in BM["tr_idx"][r][:40] if i != gold[r]]))
     for q, it in zip(p_rows, p_items):
-        ex.append((review_texts(test[q]), int(it), [int(i) for i in T_idx[q][:30] if i != it]))
+        ex.append((review_texts(test[q]), int(it), [int(i) for i in V["test_idx"][q][:30] if i != it]))
     rng = random.Random(SEED); rng.shuffle(ex)
     nsteps = len(ex) // CE["q_per_step"]
     opt = torch.optim.AdamW(ce.parameters(), lr=CE["lr"], weight_decay=0.01)
@@ -89,10 +82,10 @@ if not (OUT_DIR / "config.json").exists():
         opt.zero_grad(set_to_none=True); scaler.scale(loss).backward(); scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(ce.parameters(), 1.0); scaler.step(opt); scaler.update(); sch.step()
         hist.append(loss.item())
-        if len(hist) % 200 == 0: log(f"v21 step {len(hist)}/{nsteps} loss {np.mean(hist[-200:]):.3f}")
+        if len(hist) % 200 == 0: log(f"v20 step {len(hist)}/{nsteps} loss {np.mean(hist[-200:]):.3f}")
         if (time.time() - t_ce) / 60 > CE["max_minutes"]: break
     ce.save_pretrained(OUT_DIR); tok.save_pretrained(OUT_DIR)
-    log(f"v21 CE trained {len(hist)} steps: loss {np.mean(hist[:100]):.3f} -> {np.mean(hist[-100:]):.3f}")
+    log(f"v20 CE trained {len(hist)} steps: loss {np.mean(hist[:100]):.3f} -> {np.mean(hist[-100:]):.3f}")
     del ce, opt; gc.collect(); torch.cuda.empty_cache()
 
 @torch.no_grad()
@@ -104,37 +97,16 @@ def score(insts, cand):
         a, b = pairs(revs, [int(i) for i in cand[q, :CE["topk"]]])
         with torch.autocast("cuda", dtype=torch.float16):
             out[q] = ce(**batch(a, b)).logits.squeeze(-1).float().view(CE["topk"], len(revs)).mean(1).cpu().numpy()
-        if q % 2000 == 0: log(f"v21 scoring {q}/{len(insts)}")
+        if q % 2000 == 0: log(f"v20 scoring {q}/{len(insts)}")
     return out
 
-OUT = CACHE_DIR / "v21_scores.npz"
-g_dev = np.array([id2idx[t["item_id"]] for t in dev])
+OUT = CACHE_DIR / "v20_scores.npz"
 if not OUT.exists():
-    d = score(dev if not SMOKE else dev[:50], D_idx)
-    top = np.take_along_axis(D_idx[:len(d), :CE["topk"]], np.argsort(-d, 1), 1)
-    log(f"v21 CE alone on stack top-{CE['topk']}: dev R@10 {np.mean((top[:, :10] == g_dev[:len(d), None]).any(1)):.4f}")
-    te = score(test if not SMOKE else test[:50], T_idx)
+    dev_insts = [train[rows[q]] for q in V["dev_qids"]]
+    d = score(dev_insts if not SMOKE else dev_insts[:50], V["dev_idx"])
+    g = np.array([id2idx[t["item_id"]] for t in dev_insts])[:len(d)]
+    top = np.take_along_axis(V["dev_idx"][:len(d), :CE["topk"]], np.argsort(-d, 1), 1)
+    log(f"v20 CE alone dev R@10 {np.mean((top[:, :10] == g[:, None]).any(1)):.4f}")
+    te = score(test if not SMOKE else test[:50], V["test_idx"])
     np.savez_compressed(OUT, dev_ce=d, test_ce=te); log("saved", OUT)
-
-# ---- second-level LambdaMART (CPU) ----
-from ltr import cv_lambdamart, fit_lambdamart
-W = np.load(OUT)
-def feats(S, C):
-    n = len(S); Cf = np.full((n, KC), np.nan, np.float32); Cf[:, :C.shape[1]] = C
-    Cf = np.where(np.isnan(Cf), np.nanmin(C, 1, keepdims=True) - 1.0, Cf)
-    z = lambda x: (x - x.mean(1, keepdims=True)) / (x.std(1, keepdims=True) + 1e-6)
-    rk = lambda x: np.log1p(np.argsort(np.argsort(-x, 1), 1)).astype(np.float32)
-    return np.stack([S, rk(S), z(S), Cf, rk(Cf), z(Cf)], 2).astype(np.float32)
-Xd, Xt = feats(D_s, W["dev_ce"]), feats(T_s, W["test_ce"])
-r10 = lambda I, S: np.mean((np.take_along_axis(I, np.argsort(-S, 1)[:, :10], 1) == g_dev[:, None]).any(1))
-base = r10(D_idx, D_s); oof, rounds = cv_lambdamart(Xd, D_idx, g_dev)
-log(f"dev R@10: v19 stack {base:.4f} | + v21 CE (5-fold CV) {r10(D_idx, oof):.4f} (rounds {rounds})")
-if r10(D_idx, oof) > base:
-    m = fit_lambdamart(Xd, D_idx, g_dev, rounds=max(rounds, 30))
-    St = m.predict(Xt.reshape(-1, Xt.shape[2])).reshape(len(test), KC)
-    np.savez_compressed(CACHE_DIR / "ltr21_scores.npz", dev_idx=D_idx, dev_oof=oof, test_idx=T_idx, test_score=St)
-    log("saved ltr21_scores.npz (v21 stack)")
-else:
-    np.savez_compressed(CACHE_DIR / "ltr21_scores.npz", dev_idx=D_idx, dev_oof=D_s, test_idx=T_idx, test_score=T_s)
-    log("v21 CE did not help on dev; ltr21 = v19 stack")
 print("DONE", flush=True)

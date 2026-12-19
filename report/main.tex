@@ -128,7 +128,7 @@ decoupled (one more ranking epoch, then heads on frozen embeddings): dense R@10 
 and negatives from my own stage-1 ranking. The zero-shot MS MARCO cross-encoder got 0.394 alone; LTR fine-tuning gave
 0.607 (L6) and 0.6625 (L12, 512 tokens). In v19 the input is one review per pair and the group has 16 products:
 the gold, 10 hybrid top-30 negatives and 5 products of the same leaf, ranked by zero-shot similarity. Trained 2 epochs
-(18,000 steps, lr $2\cdot10^{-5}$, gradient checkpointing) on an AWS L4 GPU; alone it reaches \textbf{0.712} on the
+(18,000 steps, lr $2\cdot10^{-5}$, gradient checkpointing) on one NVIDIA L4 GPU; alone it reaches \textbf{0.712} on the
 hybrid top-50.
 
 \textbf{LambdaMART (v09, v16, stacking).} The neural models were trained on fit, so their fit scores are over-confident;
@@ -190,7 +190,7 @@ lowered dense R@10 (0.561 to 0.553). Category cannot separate look-alikes, so I 
 \item \emph{Self-training that fooled dev (v21):} one more round with 2,885 pseudo-labelled test queries raised dev
 (0.7405 to 0.7430) but lowered Kaggle (0.779 to 0.775). A model that saw some test queries scores test differently from
 dev, which a dev-trained stacker and a dev-fitted temperature cannot see; its BM25 negatives were also too easy (0.712 to 0.696 alone).
-\item \emph{A smaller rerun on my Mac (v24):} after the AWS budget ended I re-trained the per-review cross-encoder on
+\item \emph{A smaller rerun on my Mac (v24):} after my GPU budget ended I re-trained the per-review cross-encoder on
 the Mac (2.5 h, a third of an epoch, top-20 of v16). Alone 0.7025, stacked with v16 only 0.718, so I kept final10.
 \item \emph{Checking v17 without labels:} on the 20,000 training instances (also all different products),
 deconfliction raised BM25 R@10 from 0.498 to 0.560, so I trusted it before submitting.
@@ -243,8 +243,8 @@ normalization, encoding reviews as a set with review dropout, per-review listwis
 shortcut against the test distribution before using it.
 
 \textbf{Reproducibility.} The repository (\texttt{quasi-a/20262R0136DATA30400}) reproduces my final submission with one
-command, \texttt{STUDENT\_ID=2022320320 bash run\_all.sh}: it runs the notebooks v01--v17 (Mac mini, Apple GPU) and then the
-GPU scripts for v19, stacking, v17 and v13 (AWS SageMaker, NVIDIA L4, about 9 hours), and writes \texttt{2022320320\_final.csv}.
+command, \texttt{STUDENT\_ID=2022320320 bash run\_all.sh}: it runs the notebooks v01--v17 and then the
+GPU scripts for v19, stacking, v17 and v13 (any CUDA or Apple GPU; about 9 hours on one NVIDIA L4), and writes \texttt{2022320320\_final.csv}.
 
 \textbf{Pretrained models.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} and
 \texttt{-L-12-v2} (and \texttt{ms-marco-electra-base} in the stopped v20 run), trained on CCNet, Wikipedia and MS MARCO;

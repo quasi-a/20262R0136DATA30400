@@ -14,7 +14,7 @@ v19's hybrid top-30 + same-leaf look-alikes are much harder than BM25's. v22 the
   * and stacks [v19 stack, v22 CE] with a LambdaMART (5-fold CV on dev); falls back to the v19 stack if it does
     not beat it on dev.
 Output: models/v22_ce, cache/v22_scores.npz, cache/ltr22_scores.npz
-Usage: python scripts/aws_v22_second_ce.py >> logs/v22.log 2>&1
+Usage: python scripts/v22_second_ce.py >> logs/v22.log 2>&1
 """
 import os, sys, math, time, json, random, gc
 from pathlib import Path

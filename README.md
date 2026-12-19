@@ -10,7 +10,7 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 1. **Candidates.** Tuned BM25 (title x5, store x2, k1 = 3, b = 1) and a fine-tuned Contriever bi-encoder are merged with weighted RRF into 100 candidates. The bi-encoder encodes each review separately and averages the five vectors. I trained it in three rounds: InfoNCE with review dropout (v05), hard negatives + pseudo-labelled test queries (v06), and one more round plus category/brand heads trained on frozen embeddings (v14).
 2. **Re-ranking features.** Two cross-encoders fine-tuned with a listwise LTR loss (v08, v11), a ColBERT-style late-interaction model (v15), and category/brand agreement (v07, v14).
 3. **LambdaMART (v16).** LightGBM `lambdarank` on 41 features, trained on the dev split with 5-fold CV.
-4. **Per-review listwise cross-encoder + stacking (v19, on AWS).** A MiniLM-L12 cross-encoder reads one review and the
+4. **Per-review listwise cross-encoder + stacking (v19).** A MiniLM-L12 cross-encoder reads one review and the
    product at a time (mean over the 5 reviews), trained with a listwise softmax loss over 16 products including
    same-category look-alikes. A second LambdaMART stacks its score with the v16 score (dev 0.7165 -> 0.7405).
 5. **Test deconfliction (v17).** Every test instance is a different product, so products that many test queries rank high at the same time get a penalty (g = 3).
@@ -38,7 +38,7 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 | v17 | v16 + deconfliction (g = 2), no v13 | 0.750 |
 | v17 | v16 + deconfliction (g = 2) + v13 | 0.759 |
 | v17 | v16 + deconfliction (g = 3) + v13 (best notebook-only result) | 0.761 |
-| v18 | 5-fold bi-encoder + LambdaMART on all 20k (AWS) | 0.695 |
+| v18 | 5-fold bi-encoder + LambdaMART on all 20k | 0.695 |
 | **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
 | v21 | + v19 CE self-trained with test pseudo labels, re-stacked (final11) | 0.775 |
 | v24 | per-review CE rerun on my Mac (smaller), stacked with v16 (dev 0.718) | not submitted |
@@ -61,22 +61,22 @@ src/           shared code
   colbert.py     late interaction (MaxSim)                                        (v15)
   deconflict.py  test-set deconfliction                                           (v17)
 notebooks/     v01 ... v21 and v24, one per step (see below)
-scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVIDIA L4)
-  aws_v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
-  aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (final10, 0.779)
-  aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) on fit + pseudo-labelled test queries (too slow, stopped)
-  aws_v21_selftrain_ce.py   one more round for the v19 cross-encoder with pseudo labels, scored on the stack's top-60
-  aws_chain_v21.sh          v21 -> v17 -> v13 (final11)
-  aws_v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives, no pseudo labels), top-100, final stack
-  aws_chain_v22.sh          v22 -> v17 -> v13 (final12)
-  aws_v23_third_ce.py       third per-review cross-encoder (other seed, description before features), stacked with v22
-  aws_chain_v23.sh          v23 -> v17 -> v13 (final13), the last GPU job before the AWS budget ends
+scripts/       the GPU steps as Python scripts (v18-v24; they pick CUDA, Apple MPS or CPU by themselves)
+  v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
+  v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (final10, 0.779)
+  v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) on fit + pseudo-labelled test queries (too slow, stopped)
+  v21_selftrain_ce.py   one more round for the v19 cross-encoder with pseudo labels, scored on the stack's top-60
+  chain_v21.sh          v21 -> v17 -> v13 (final11)
+  v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives, no pseudo labels), top-100, final stack
+  chain_v22.sh          v22 -> v17 -> v13 (final12)
+  v23_third_ce.py       third per-review cross-encoder (other seed, description before features), stacked with v22
+  chain_v23.sh          v23 -> v17 -> v13 (final13), the last GPU job before the AWS budget ends
   v24_stack.py              stacking + v17 + v13 for the Mac cross-encoder of notebooks/v24_local_ce_mac.ipynb
-  aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
-  aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
-  aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
-  aws_chain_after_v19.sh    runs stack -> v17 -> v13 -> pseudo labels -> v20 -> stack -> v17 -> v13 in one go
-logs/          logs of the AWS runs (v18-v21) and of the final10 stacking
+  stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
+  pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
+  v17.py, v13.py    script versions of the v17 / v13 notebooks, used after v19
+  chain_after_v19.sh    runs stack -> v17 -> v13 -> pseudo labels -> v20 -> stack -> v17 -> v13 in one go
+logs/          logs of the v18-v21 runs and of the final10 stacking
 cache/ models/ intermediate files (created automatically, not in git)
 submissions/   written by the code: one csv per step + the final <studentID>_final.csv (not in git)
 figures/       figures and tables made by the notebooks
@@ -84,7 +84,7 @@ report/        the report (ACM template): main.tex, report.pdf, and a Korean rea
 run_all.sh     runs everything in the right order (the only script needed to reproduce the final result)
 ```
 
-Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used), v19 / v20 / v21 AWS runs (notebooks with the run logs; the code is in scripts/), v24 the smaller rerun on my Mac (not used).
+Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment (not used), v19 / v20 / v21 runs (notebooks with the run logs; the code is in scripts/), v24 the smaller rerun on my Mac (not used).
 
 ## The last rounds (v19 to v24)
 
@@ -126,8 +126,8 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
 **What happened to v22 and v23.** My AWS console session expired overnight while v22 was scoring, and the AWS budget
 ran out before I could sign in again; after that the account was not allowed to start the notebook instance any more.
 So I could not download the v22 / v23 scores or the final12 / final13 files, and they are not in this repository.
-The best model in this repository is therefore **final10 (Kaggle 0.779)**, made by `aws_v19_category_ce.py` ->
-`aws_stack.py` -> `aws_v17.py` -> `aws_v13.py`.
+The best model in this repository is therefore **final10 (Kaggle 0.779)**, made by `v19_category_ce.py` ->
+`stack.py` -> `v17.py` -> `v13.py`.
 
 * **v24 (Mac):** to keep going without AWS, `notebooks/v24_local_ce_mac.ipynb` re-trains the per-review listwise
   cross-encoder on my Mac (Apple GPU), starting from my v11 cross-encoder, scores the v16 top-20 and is stacked by
@@ -157,20 +157,20 @@ conda env create -f environment.yml && conda activate data304-final
 # 2) data: copy the four project files into ./data
 cp /path/to/project_release/{catalog.json,train_gold.json,test_queries.json,category_taxonomy.txt} data/
 
-# 3) run everything (best Kaggle result, public 0.779; steps 2-5 need a 24 GB CUDA GPU)
+# 3) run everything (best Kaggle result, public 0.779; steps 2-5 need a GPU: CUDA or Apple MPS)
 STUDENT_ID=2022320320 bash run_all.sh
 # -> submissions/2022320320_final.csv
 ```
 
-`run_all.sh` runs the notebooks v01-v17, then `aws_v18_kfold.py` with `V18_PREP_ONLY=1` (only the BM25 run and
-zero-shot embeddings that v19 needs), `aws_v19_category_ce.py`, `aws_stack.py`, `aws_v17.py` and `aws_v13.py`.
+`run_all.sh` runs the notebooks v01-v17, then `v18_kfold.py` with `V18_PREP_ONLY=1` (only the BM25 run and
+zero-shot embeddings that v19 needs), `v19_category_ce.py`, `stack.py`, `v17.py` and `v13.py`.
 Every step skips outputs that already exist, so it can be restarted after a crash.
 
 Notes:
 
 * Seeds are fixed to 42 everywhere (Python, NumPy, PyTorch, LightGBM) and the fit/dev split is saved in `cache/split.json`.
 * The notebooks find the repo root by themselves, so they also run from VS Code.
-* I ran v01-v17 on a Mac mini (Apple M6, 32 GB, PyTorch MPS); v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS), the rest runs on CPU in minutes. I did not time one clean end-to-end run on the Mac. The GPU part of `run_all.sh` took about 9 hours on an AWS ml.g6.2xlarge (NVIDIA L4): v19 about 7.2 hours (bi-encoder 55 min, cross-encoder 4.75 h, scoring 2.5 h), the rest under an hour.
+* I ran v01-v17 on a Mac mini (Apple M6, 32 GB, PyTorch MPS); v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS), the rest runs on CPU in minutes. I did not time one clean end-to-end run on the Mac. The scripts pick the device by themselves (CUDA, Apple MPS, or CPU). The GPU part of `run_all.sh` took about 9 hours on one NVIDIA L4 (24 GB), which I rented as an AWS SageMaker notebook: v19 about 7.2 hours (bi-encoder 55 min, cross-encoder 4.75 h, scoring 2.5 h), the rest under an hour.
 * GPU kernels are not bit-for-bit deterministic, so a rerun of v19 can differ slightly in the last digits even with all seeds fixed.
 * `SMOKE=1` makes the notebooks run with tiny settings, only to check that the code runs (I used it for the notebooks; I did not test it for the whole script).
 

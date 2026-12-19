@@ -35,6 +35,6 @@ if r10(D_idx, oof) > r10(D_idx, D_s):
 else:
     np.savez_compressed(CACHE_DIR / "ltr24_scores.npz", dev_idx=D_idx, dev_oof=D_s, test_idx=T_idx, test_score=T_s)
 env = dict(os.environ, V17_INPUT="ltr24_scores.npz", STUDENT_ID="2022320320", FINAL_NAME="2022320320_final14.csv")
-for s in ["scripts/aws_v17.py", "scripts/aws_v13.py"]:
+for s in ["scripts/v17.py", "scripts/v13.py"]:
     r = subprocess.run([sys.executable, s], cwd=ROOT, env=env, capture_output=True, text=True)
     print("\n".join(l for l in (r.stdout + r.stderr).splitlines() if "Warning" not in l and "warn" not in l)[-2500:])

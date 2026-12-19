@@ -123,7 +123,7 @@ BM25는 정확한 토큰(``16 oz'', 브랜드)을, dense는 바꿔 말한 표현
 \textbf{cross-encoder (v08, v11, v19).} 정답 상품과 내 1단계 순위에서 뽑은 negative로 이뤄진 그룹에 대한 listwise softmax
 cross-entropy(ListNet top-1). zero-shot MS MARCO cross-encoder는 혼자 0.394였고, LTR 파인튜닝으로 0.607(L6), 0.6625(L12, 512 토큰).
 v19에서는 쌍마다 리뷰 하나를 넣고, 그룹은 16개 상품(정답, 하이브리드 상위 30에서 10개, zero-shot 유사도로 고른 같은 leaf 상품 5개)이다.
-AWS L4 GPU에서 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient checkpointing) 학습했고, 혼자서 하이브리드 상위 50개 기준
+NVIDIA L4 GPU 하나로 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient checkpointing) 학습했고, 혼자서 하이브리드 상위 50개 기준
 \textbf{0.712}다.
 
 \textbf{LambdaMART (v09, v16, 스태킹).} 신경망 모델은 fit으로 학습해서 fit 점수가 과신되어 있다. 그래서 랭커는 dev 2,000개로
@@ -178,7 +178,7 @@ v24 & per-review CE rerun on my Mac (smaller) + v16, stacked & 0.718 & 0.946 & n
 \item \emph{LambdaMART 대신 랜덤 포레스트:} 같은 fold에서 0.706(RF), 0.7115(extra trees) vs.\ 0.709.
 \item \emph{더 큰 cross-encoder (v20, ELECTRA-base):} 4배 느려서 4시간에 1 epoch의 35\%만 보고 혼자 0.66, 중단.
 \item \emph{dev를 속인 self-training (v21):} pseudo label을 붙인 test 쿼리 2,885개로 한 번 더 학습하니 dev는 올랐지만(0.7405→0.7430) Kaggle은 떨어졌다(0.779→0.775). test 쿼리 일부를 본 모델은 test를 dev와 다르게 채점하는데, dev로 학습한 스태커와 dev로 맞춘 온도는 이를 볼 수 없다. BM25 negative도 너무 쉬웠다(혼자 0.712→0.696).
-\item \emph{맥에서 다시 돌린 작은 버전 (v24):} AWS 예산이 끝난 뒤 리뷰별 cross-encoder를 맥에서 다시 학습했다(2.5시간, 1 epoch의 3분의 1, v16 상위 20개). 혼자 0.7025, v16과 쌓아도 0.718이라 final10을 유지했다.
+\item \emph{맥에서 다시 돌린 작은 버전 (v24):} GPU 예산이 끝난 뒤 리뷰별 cross-encoder를 맥에서 다시 학습했다(2.5시간, 1 epoch의 3분의 1, v16 상위 20개). 혼자 0.7025, v16과 쌓아도 0.718이라 final10을 유지했다.
 \item \emph{라벨 없이 v17 확인:} train 20,000개(역시 모두 다른 상품)에서 겹침 해소가 BM25 R@10을 0.498에서 0.560으로 올려서, 제출 전에 믿을 수 있었다.
 \end{itemize}
 
@@ -225,8 +225,8 @@ BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 
 확인한 것이다.
 
 \textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})는 명령 하나로 최종 제출 파일을 다시 만든다:
-\texttt{STUDENT\_ID=2022320320 bash run\_all.sh}. 노트북 v01--v17(Mac mini, Apple GPU)을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트
-(AWS SageMaker, NVIDIA L4, 약 9시간)를 실행해 \texttt{2022320320\_final.csv}를 만든다.
+\texttt{STUDENT\_ID=2022320320 bash run\_all.sh}. 노트북 v01--v17을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트
+(CUDA나 Apple GPU 어디서든; NVIDIA L4 하나로 약 9시간)를 실행해 \texttt{2022320320\_final.csv}를 만든다.
 
 \textbf{사전학습 모델.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2}, \texttt{-L-12-v2}
 (중단한 v20에서는 \texttt{ms-marco-electra-base}). CCNet, Wikipedia, MS MARCO로 학습됐고 Amazon 상품 데이터로 파인튜닝된 것은 없다.

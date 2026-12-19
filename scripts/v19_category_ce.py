@@ -1,4 +1,4 @@
-"""v19 — category-aware retrieval + per-review cross-encoder (run on the AWS GPU notebook).
+"""v19 — category-aware retrieval + per-review cross-encoder (needs a GPU: CUDA, or Apple MPS).
 
 Data analysis showed that 79% of wrong top-1 predictions are in the SAME leaf category as the gold product,
 so the category is already right; the hard part is telling look-alike products of one category apart.
@@ -8,15 +8,15 @@ So the category is used to train on exactly that:
         InfoNCE over in-batch + hard negatives, where one hard negative per query is another training product of
         the SAME leaf category (ranked by zero-shot similarity) and one comes from BM25;
         + leaf-category classification heads on the query and product embeddings (weight 0.2 -> 0, decayed).
-  A   category filter (user's idea): keep only products whose predicted leaf is in the query's top-10 leaves,
+  A   category filter (my first idea): keep only products whose predicted leaf is in the query's top-10 leaves,
         rank them with the B1 bi-encoder (reported for comparison).
   B2  per-review cross-encoder (ms-marco-MiniLM-L-12): reads ONE review with the product text (no cutting of
         reviews), the product score is the mean over the 5 reviews; trained with a listwise softmax loss over
         groups of 16 (gold + 10 retrieval negatives + 5 same-leaf negatives).
 
 Outputs cache/v19_scores.npz with B1 / BM25 / CE scores for the dev and test candidates (top-100 hybrid).
-Each stage is skipped when its output exists. Usage (from the project root, inside a notebook cell on SageMaker):
-    python scripts/aws_v19_category_ce.py >> logs/v19.log 2>&1
+Each stage is skipped when its output exists. Usage (from the project root):
+    python scripts/v19_category_ce.py >> logs/v19.log 2>&1
 """
 import os, sys, math, time, json, random, gc
 from pathlib import Path
@@ -29,7 +29,13 @@ from data import load_all, make_split, clean_text, item_text, query_text, review
 
 SEED = 42
 random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED); torch.cuda.manual_seed_all(SEED)
-DEV = "cuda"
+from contextlib import nullcontext
+DEV = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+HALF = torch.float16 if DEV == "cuda" else torch.float32          # fp16 matmul / autocast only on CUDA
+def amp(): return torch.autocast("cuda", dtype=HALF) if DEV == "cuda" else nullcontext()
+def empty_cache():
+    if DEV == "cuda": torch.cuda.empty_cache()
+    elif DEV == "mps": torch.mps.empty_cache()
 t0 = time.time()
 def log(*a):
     print(f"[{(time.time() - t0) / 60:6.1f} min]", *a, flush=True)
@@ -103,7 +109,7 @@ if not (B1_DIR / "config.json").exists():
     opt = torch.optim.AdamW(params, weight_decay=0.01)
     steps_ep = len(fit_rows) // BI["batch"]; total = steps_ep * BI["epochs"] if not SMOKE else min(30, steps_ep * BI["epochs"])
     sch = get_linear_schedule_with_warmup(opt, int(0.06 * total), total)
-    scaler = torch.cuda.amp.GradScaler(); step = 0; hist = []
+    scaler = torch.cuda.amp.GradScaler(enabled=(DEV == "cuda")); step = 0; hist = []
     for ep in range(BI["epochs"]):
         order = fit_rows.copy(); np.random.RandomState(SEED + ep).shuffle(order)
         for s in range(0, len(order) - BI["batch"] + 1, BI["batch"]):
@@ -121,7 +127,7 @@ if not (B1_DIR / "config.json").exists():
             qb = tok(revs, padding=True, truncation=True, max_length=BI["q_len"], return_tensors="pt").to(DEV)
             db = tok([DOCS[i] for i in docs], padding=True, truncation=True, max_length=BI["d_len"], return_tensors="pt").to(DEV)
             seg_t = torch.tensor(seg, device=DEV); B = len(rs)
-            with torch.autocast("cuda", dtype=torch.float16):
+            with amp():
                 re_ = model.embed(qb).float(); de = model.embed(db).float()
             qe = torch.zeros(B, re_.shape[1], device=DEV).index_add_(0, seg_t, re_) / torch.bincount(seg_t, minlength=B).unsqueeze(1)
             logits = F.normalize(qe, dim=-1) @ F.normalize(de, dim=-1).T / BI["tau"]
@@ -142,7 +148,7 @@ if not (B1_DIR / "config.json").exists():
     model.enc.save_pretrained(B1_DIR); tok.save_pretrained(B1_DIR)
     torch.save({"head_q": model.head_q.state_dict(), "head_d": model.head_d.state_dict()}, B1_DIR / "heads.pt")
     h = np.array(hist); log(f"B1 trained: rank loss {h[:50, 0].mean():.3f} -> {h[-50:, 0].mean():.3f}, aux {h[:50, 1].mean():.3f} -> {h[-50:, 1].mean():.3f}")
-    del model, opt; gc.collect(); torch.cuda.empty_cache()
+    del model, opt; gc.collect(); empty_cache()
 
 @torch.no_grad()
 def encode(texts, max_len, bs=256):
@@ -150,7 +156,7 @@ def encode(texts, max_len, bs=256):
     for s in range(0, len(texts), bs):
         ids = order[s:s + bs]
         b = tok(([texts[i] for i in ids]), padding=True, truncation=True, max_length=max_len, return_tensors="pt").to(DEV)
-        with torch.autocast("cuda", dtype=torch.float16):
+        with amp():
             o = enc(**b).last_hidden_state
         m = b["attention_mask"].unsqueeze(-1).to(o.dtype)
         out[ids] = ((o * m).sum(1) / m.sum(1).clamp(min=1e-9)).float().cpu().numpy()
@@ -162,13 +168,13 @@ if not EMB.exists():
     D = encode(DOCS, 256); log("B1 docs encoded")
     def rev(insts): return encode([r for t in insts for r in review_texts(t)], 128).reshape(len(insts), 5, -1)
     np.savez(EMB, doc=D, tr=rev(train), te=rev(test)); log("B1 reviews encoded")
-    del enc; gc.collect(); torch.cuda.empty_cache()
+    del enc; gc.collect(); empty_cache()
 E = np.load(EMB); D = l2n(E["doc"]); Rtr = l2n(E["tr"]); Rte = l2n(E["te"])
 
 def dense_top(R, k):
-    Dt = torch.tensor(D, device=DEV, dtype=torch.float16); Q = l2n(R.mean(1)); I, S = [], []
+    Dt = torch.tensor(D, device=DEV, dtype=HALF); Q = l2n(R.mean(1)); I, S = [], []
     for s in range(0, len(Q), 2048):
-        sc = (torch.tensor(Q[s:s + 2048], device=DEV, dtype=torch.float16) @ Dt.T).float()
+        sc = (torch.tensor(Q[s:s + 2048], device=DEV, dtype=HALF) @ Dt.T).float()
         v, i = sc.topk(k, 1); I.append(i.cpu().numpy()); S.append(v.cpu().numpy())
     return np.concatenate(I), np.concatenate(S)
 
@@ -230,7 +236,7 @@ if not (CE_DIR / "config.json").exists():
     ce.gradient_checkpointing_enable()
     opt = torch.optim.AdamW(ce.parameters(), lr=CE["lr"], weight_decay=0.01)
     nsteps = (len(fit_rows) // CE["q_per_step"]) * CE["epochs"]; sch = get_linear_schedule_with_warmup(opt, int(0.05 * nsteps), nsteps)
-    scaler = torch.cuda.amp.GradScaler(); rng = random.Random(SEED + 1); step = 0; hist = []; t_ce = time.time()
+    scaler = torch.cuda.amp.GradScaler(enabled=(DEV == "cuda")); rng = random.Random(SEED + 1); step = 0; hist = []; t_ce = time.time()
     fit_pos = {r: j for j, r in enumerate(fit_rows)}
     for ep in range(CE["epochs"]):
         order = fit_rows.copy(); np.random.RandomState(100 + ep).shuffle(order)
@@ -245,7 +251,7 @@ if not (CE_DIR / "config.json").exists():
                 revs = [x for x in review_texts(train[r]) if x] or [""]
                 a, b = pairs(revs, items); A += a; Bt += b; groups.append((len(items), len(revs)))
             enc_b = ce_batch(A, Bt)
-            with torch.autocast("cuda", dtype=torch.float16):
+            with amp():
                 logit = ce(**enc_b).logits.squeeze(-1).float()
             loss, off = 0.0, 0
             for n_it, n_rv in groups:
@@ -260,7 +266,7 @@ if not (CE_DIR / "config.json").exists():
         if (time.time() - t_ce) / 60 > CE["max_minutes"] or (SMOKE and step >= 20): break
     ce.save_pretrained(CE_DIR); ctok.save_pretrained(CE_DIR)
     log(f"B2 trained {step} steps: loss {np.mean(hist[:100]):.3f} -> {np.mean(hist[-100:]):.3f}")
-    del ce, opt; gc.collect(); torch.cuda.empty_cache()
+    del ce, opt; gc.collect(); empty_cache()
 
 @torch.no_grad()
 def ce_score(insts, cand, topk):
@@ -269,7 +275,7 @@ def ce_score(insts, cand, topk):
     for q, t in enumerate(insts):
         revs = [x for x in review_texts(t) if x] or [""]
         a, b = pairs(revs, [int(i) for i in cand[q, :topk]])
-        with torch.autocast("cuda", dtype=torch.float16):
+        with amp():
             lg = ce(**ce_batch(a, b)).logits.squeeze(-1).float()
         out[q] = lg.view(topk, len(revs)).mean(1).cpu().numpy()
         if q % 2000 == 0: log(f"CE scoring {q}/{len(insts)}")

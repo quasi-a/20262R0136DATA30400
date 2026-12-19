@@ -1,4 +1,4 @@
-"""v18 — 5-fold dense retraining + LambdaMART on all 20,000 training queries (run on the AWS GPU notebook).
+"""v18 — 5-fold dense retraining + LambdaMART on all 20,000 training queries (needs a GPU).
 
 Why: v16's LambdaMART learned from only the 2,000 dev queries, because every model trained on the 18,000 fit
 queries scores them too well. Here every training query gets features from a dense model that never saw it
@@ -12,8 +12,8 @@ Stages (each skipped when its output already exists, so the script can be restar
   4. candidates (BM25 top-100 + dense top-100) and features, LambdaMART 5-fold CV on 20k queries,
      test scores averaged over the 5 dense models                    -> cache/ltr18_scores.npz
 
-Usage (from the project root):  python scripts/aws_v18_kfold.py >> logs/v18.log 2>&1
-On SageMaker run it from a notebook cell (a kernel inside a notebook session), otherwise the idle autostop stops the instance.
+Usage (from the project root):  python scripts/v18_kfold.py >> logs/v18.log 2>&1
+(I ran it on a rented GPU notebook; it runs anywhere with a GPU.)
 Result: dev R@10 0.6575 (v16: 0.7165), so it is not part of the final pipeline. Log: logs/v18_aws.log
 """
 import os, sys, json, time, gc

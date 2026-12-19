@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reproduce my best Kaggle submission (public 0.779) end-to-end.
 # Usage:  STUDENT_ID=2022320320 bash run_all.sh
-# Steps 1 runs the notebooks in place (outputs are saved inside them); steps 2-5 need a CUDA GPU with >= 24 GB
-# (I used an AWS ml.g6.2xlarge, NVIDIA L4, about 9 hours). Every step skips outputs that already exist in cache/ or
+# Step 1 runs the notebooks in place (outputs are saved inside them). Steps 2-5 run on any GPU PyTorch supports
+# (CUDA or Apple MPS; CPU works but is very slow). I ran them on one NVIDIA L4 (24 GB) in about 9 hours.
+# Every step skips outputs that already exist in cache/ or
 # models/, so the script can be restarted after a crash.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -22,15 +23,15 @@ done
 cd ..
 
 # 2) BM25 top-200 for all queries + zero-shot Contriever embeddings (only the first part of v18)
-V18_PREP_ONLY=1 $PY scripts/aws_v18_kfold.py
+V18_PREP_ONLY=1 $PY scripts/v18_kfold.py
 
 # 3) v19: category-aware multi-task bi-encoder + per-review listwise cross-encoder -> cache/v19_scores.npz
-$PY scripts/aws_v19_category_ce.py
+$PY scripts/v19_category_ce.py
 
 # 4) stack v16 + v19 (LambdaMART, 5-fold CV on dev) -> cache/ltr19_scores.npz
-$PY scripts/aws_stack.py
+$PY scripts/stack.py
 
 # 5) test deconfliction (g = 3) and review-neighbour insertion -> submissions/${STUDENT_ID}_final.csv
-V17_INPUT=ltr19_scores.npz $PY scripts/aws_v17.py
-$PY scripts/aws_v13.py
+V17_INPUT=ltr19_scores.npz $PY scripts/v17.py
+$PY scripts/v13.py
 echo "Done: submissions/${STUDENT_ID}_final.csv"
