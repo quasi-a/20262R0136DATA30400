@@ -133,7 +133,7 @@ AWS L4 GPU에서 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient checkpointi
 5-fold CV와 early stopping으로 학습한다(lambdarank, NDCG@10 truncation 20, 학습률 0.03, leaf 31). 스태킹 랭커는 CV로 피처 집합을
 고른다(v16 + CE: 0.7405).
 
-\textbf{재현성.} seed는 42로 고정(Python, NumPy, PyTorch, LightGBM)하고 분할은 캐시한다. \texttt{run\_final.sh}가 최종 제출 파일을 다시 만든다(6장).
+\textbf{재현성.} seed는 42로 고정(Python, NumPy, PyTorch, LightGBM)하고 분할은 캐시한다. \texttt{run\_all.sh}가 최종 제출 파일을 다시 만든다(6장).
 
 \section{실험 결과}
 \begin{table}[t]
@@ -226,7 +226,7 @@ BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 
 확인한 것이다.
 
 \textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})는 명령 하나로 최종 제출 파일을 다시 만든다:
-\texttt{STUDENT\_ID=2022320320 bash run\_final.sh}. 노트북 v01--v17(Mac mini, Apple GPU)을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트
+\texttt{STUDENT\_ID=2022320320 bash run\_all.sh}. 노트북 v01--v17(Mac mini, Apple GPU)을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트
 (AWS SageMaker, NVIDIA L4, 약 9시간)를 실행해 \texttt{2022320320\_final.csv}를 만든다.
 
 \textbf{사전학습 모델.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2}, \texttt{-L-12-v2}

@@ -139,7 +139,7 @@ the rankers therefore learn from the 2,000 dev queries with 5-fold CV and early 
 truncation 20, learning rate 0.03, 31 leaves). The stacking ranker picks its feature set by CV (v16 + CE: 0.7405).
 
 \textbf{Reproducibility.} Seeds are fixed to 42 (Python, NumPy, PyTorch, LightGBM) and the split is cached;
-\texttt{run\_final.sh} reproduces the final submission (Section 6).
+\texttt{run\_all.sh} reproduces the final submission (Section 6).
 
 \section{Experimental Results}
 \begin{table}[t]
@@ -244,7 +244,7 @@ normalization, encoding reviews as a set with review dropout, per-review listwis
 shortcut against the test distribution before using it.
 
 \textbf{Reproducibility.} The repository (\texttt{quasi-a/20262R0136DATA30400}) reproduces my final submission with one
-command, \texttt{STUDENT\_ID=2022320320 bash run\_final.sh}: it runs the notebooks v01--v17 (Mac mini, Apple GPU) and then the
+command, \texttt{STUDENT\_ID=2022320320 bash run\_all.sh}: it runs the notebooks v01--v17 (Mac mini, Apple GPU) and then the
 GPU scripts for v19, stacking, v17 and v13 (AWS SageMaker, NVIDIA L4, about 9 hours), and writes \texttt{2022320320\_final.csv}.
 
 \textbf{Pretrained models.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} and
