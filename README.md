@@ -154,17 +154,26 @@ conda env create -f environment.yml && conda activate data304-final
 # 2) data: copy the four project files into ./data
 cp /path/to/project_release/{catalog.json,train_gold.json,test_queries.json,category_taxonomy.txt} data/
 
-# 3) run everything
+# 3a) best Kaggle result (final10, public 0.779): notebooks + the GPU scripts (needs a 24 GB CUDA GPU)
+STUDENT_ID=2022320320 bash run_final.sh
+# -> submissions/2022320320_final.csv  (= what I submitted as 2022320320_final10.csv)
+
+# 3b) notebooks only, no big GPU (public 0.761)
 STUDENT_ID=2022320320 bash run_all.sh
 # -> submissions/2022320320_final.csv
 ```
+
+`run_final.sh` runs `run_all.sh` (v01-v17), then `aws_v18_kfold.py` with `V18_PREP_ONLY=1` (only the BM25 run and
+zero-shot embeddings that v19 needs), `aws_v19_category_ce.py`, `aws_stack.py`, `aws_v17.py` and `aws_v13.py`.
+Every step skips outputs that already exist, so it can be restarted after a crash.
 
 Notes:
 
 * Seeds are fixed to 42 everywhere (Python, NumPy, PyTorch, LightGBM) and the fit/dev split is saved in `cache/split.json`.
 * The notebooks find the repo root by themselves, so they also run from VS Code.
-* I ran everything on a Mac mini (Apple M6, 32 GB, PyTorch MPS). Total time was about <fill in> hours. v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS). The rest runs on CPU in minutes.
-* Trained models and caches (to skip training): <Google Drive link>. Unzip into the repo root so `cache/` and `models/` sit next to `src/`.
+* I ran v01-v17 on a Mac mini (Apple M6, 32 GB, PyTorch MPS); v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS), the rest runs on CPU in minutes. I did not time one clean end-to-end run on the Mac. The GPU part of `run_final.sh` took about 9 hours on an AWS ml.g6.2xlarge (NVIDIA L4): v19 about 7.2 hours (bi-encoder 55 min, cross-encoder 4.75 h, scoring 2.5 h), the rest under an hour.
+* GPU kernels are not bit-for-bit deterministic, so a rerun of v19 can differ slightly in the last digits even with all seeds fixed.
+* I did not upload trained models or caches: every file in `cache/` and `models/` is rebuilt by the code above. (The trained v19 models stayed on the AWS instance, which I could no longer start after the course budget ended.)
 * `SMOKE=1 bash run_all.sh` runs everything with tiny settings, only to check that the code runs.
 
 If something breaks on macOS:

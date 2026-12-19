@@ -72,6 +72,8 @@ def encode_all(model_dir, tag, train_rows):
 
 if not (CACHE_DIR / "v18_zs_terev.npy").exists():
     encode_all(BASE, "zs", np.arange(nT)); log("zero-shot embeddings done")
+if os.environ.get("V18_PREP_ONLY") == "1":          # final10 only needs the BM25 run and the zero-shot embeddings above
+    log("V18_PREP_ONLY=1: stopping after the BM25 / zero-shot caches"); sys.exit(0)
 
 for f in range(N_FOLDS):
     if (CACHE_DIR / f"v18_f{f}_terev.npy").exists():
