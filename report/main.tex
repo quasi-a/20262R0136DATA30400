@@ -116,8 +116,7 @@ bi-encoder averages five separately encoded reviews, which after fine-tuning was
 allows review dropout. The v19 cross-encoder scores each review separately and averages.
 
 \textbf{Bi-encoder (v05, v06).} InfoNCE with in-batch negatives (batch 32, $\tau{=}0.05$), shared weights, 2 epochs,
-AdamW $2\cdot10^{-5}$; duplicates of the gold product in the batch are masked. \emph{Review dropout:} every step keeps a
-random 3--5 reviews in random order, so one product gives many queries. \emph{Hard negatives} from my own dense and BM25
+AdamW $2\cdot10^{-5}$; duplicates of the gold product in the batch are masked. \emph{Review dropout (data augmentation and regularization):} every step keeps a random 3--5 reviews in random order, so one product gives many queries; this regularizes training on only 18,000 pairs and teaches the model to find the product even when some reviews are useless. \emph{Hard negatives} from my own dense and BM25
 top-30 gave most of the gain (0.5875 to 0.641), and \emph{self-training} on 1,367 confidently pseudo-labelled test
 queries (BM25 and dense agree, dev precision 0.90 at that margin) added a little (0.6465).
 

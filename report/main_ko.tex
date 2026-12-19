@@ -113,8 +113,7 @@ BM25는 정확한 토큰(``16 oz'', 브랜드)을, dense는 바꿔 말한 표현
 채점해 평균한다.
 
 \textbf{bi-encoder (v05, v06).} in-batch negative InfoNCE(배치 32, $\tau{=}0.05$), 가중치 공유, 2 epoch, AdamW $2\cdot10^{-5}$,
-배치 안의 같은 정답 상품은 마스킹. \emph{review dropout:} 매 스텝 무작위 3--5개 리뷰를 무작위 순서로 남겨 상품 하나가 여러
-쿼리가 된다. 내 dense·BM25 상위 30개에서 뽑은 \emph{hard negative}가 대부분의 이득을 줬고(0.5875→0.641),
+배치 안의 같은 정답 상품은 마스킹. \emph{review dropout (데이터 증강이자 정규화):} 매 스텝 무작위 3--5개 리뷰를 무작위 순서로 남겨 상품 하나가 여러 쿼리가 된다. 18,000쌍뿐인 학습을 정규화하고, 일부 리뷰가 쓸모없어도 상품을 찾도록 가르친다. 내 dense·BM25 상위 30개에서 뽑은 \emph{hard negative}가 대부분의 이득을 줬고(0.5875→0.641),
 확신도가 높은 test 쿼리 1,367개(BM25와 dense가 일치, 그 마진에서 dev 정확도 0.90)로 한 \emph{self-training}이 조금 더 올렸다(0.6465).
 
 \textbf{속성 multi-task 학습 (v14).} 수업의 MtBERT를 따라 taxonomy 레벨·브랜드 헤드를 붙였다. 새 헤드에 별도 학습률($10^{-3}$)을
