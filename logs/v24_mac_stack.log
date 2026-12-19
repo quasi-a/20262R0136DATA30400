@@ -1,0 +1,19 @@
+v24 CE alone on v16 top-20: dev R@10 0.7025
+dev R@10: v16 0.7165 | v16 + v24 CE stack (5-fold CV) 0.7180 (rounds 20); final10's AWS stack was 0.7405
+v17 input: ltr24_scores.npz
+top-1 shared with another query — dev: 0.062, test: 0.398
+calibrated T = 0.303 (dev NLL 3.220)
+queries whose top-10 set changed: 0.902; top-1 shared after: 0.156
+Saved 19,858 rows -> /tmp/verify/submissions/2022320320_v17_deconflict.csv
+saved ltr3_scores.npz + submission; next: run v13 (it now reads ltr3_scores.npz first)
+               0.329
+
+
+=== bm25 neighbours: estimated share of test queries with a detectable same-product neighbour ≈ 10.1%
+   conservative p_match > 0.05 for 22.7% of test queries
+
+items inserted: 4,537 (22.8% of test queries)
+expected Recall@10 gain on test (label-free estimate): +0.0223
+Saved 19,858 rows -> /tmp/verify/submissions/2022320320_v13_neighbor_transfer.csv
+Saved 19,858 rows -> /tmp/verify/submissions/2022320320_final.csv
+copied to /tmp/verify/submissions/2022320320_final14.csv

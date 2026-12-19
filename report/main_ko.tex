@@ -11,6 +11,7 @@
 \renewcommand\footnotetextcopyrightpermission[1]{}
 \setcopyright{none}
 
+\setlength{\emergencystretch}{2em}
 \begin{document}
 \title{이 리뷰들은 어떤 상품에 대한 것일까? 다단계 검색 파이프라인}
 \subtitle{DATA304 빅데이터분석 기말 프로젝트 (한국어 번역본, 읽기용)}
@@ -137,9 +138,9 @@ NVIDIA L4 GPU 하나로 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient chec
 \caption{dev(따로 떼어 둔 2,000개 쿼리, 전체 카탈로그)와 Kaggle public 리더보드의 Recall@10. *는 가이드가 요구한 비교(BM25, dense 검색, learning-to-rank 파인튜닝).}
 \label{tab:main}
 \small
-\begin{tabular}{llccc}
+\setlength{\tabcolsep}{3pt}\begin{tabular}{llccc}
 \toprule
-Ver. & Method & Dev R@10 & Dev R@100 & Kaggle \\
+Ver. & Method & Dev@10 & Dev@100 & Kaggle \\
 \midrule
 v02 & BM25 default ($k_1{=}1.2$, $b{=}0.75$) * & 0.413 & 0.768 & 0.435 \\
 v03 & BM25 tuned (title$\times$5, store$\times$2, $k_1{=}3$, $b{=}1$) * & 0.498 & 0.830 & 0.520 \\
@@ -156,11 +157,11 @@ v14 & Hybrid with aspect-infused dense & 0.678 & 0.9455 & 0.698 \\
 v15 & Late interaction (MaxSim) + stage-1 & 0.658 & -- & 0.686 \\
 v16 & LambdaMART v2 (41 features) + v13 & 0.7165 & 0.946 & 0.742 \\
 v17 & v16 + deconfliction ($g{=}3$) + v13 & -- & -- & 0.761 \\
-v18 & 5-fold bi-encoders, LambdaMART on 20k queries & 0.6575 & -- & 0.695 \\
-\textbf{v19} & \textbf{+ per-review listwise CE (stacked) + v17 + v13} & \textbf{0.7405} & \textbf{0.9475} & \textbf{0.779} \\
-v20 & second cross-encoder (ELECTRA-base), alone, top-30 & 0.6605 & -- & stopped \\
-v21 & v19 + CE self-trained with test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
-v24 & per-review CE rerun on my Mac (smaller) + v16, stacked & 0.718 & 0.946 & not submitted \\
+v18 & 5-fold bi-encoders, LambdaMART on 20k & 0.6575 & -- & 0.695 \\
+\textbf{v19} & \textbf{+ per-review CE, stacked + v17 + v13} & \textbf{0.7405} & \textbf{0.9475} & \textbf{0.779} \\
+v20 & ELECTRA-base cross-encoder, alone (top-30) & 0.6605 & -- & stopped \\
+v21 & v19 + CE self-trained on test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
+v24 & smaller per-review CE on my Mac, stacked + v17 + v13 & 0.718 & 0.946 & 0.756 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -178,7 +179,7 @@ v24 & per-review CE rerun on my Mac (smaller) + v16, stacked & 0.718 & 0.946 & n
 \item \emph{LambdaMART 대신 랜덤 포레스트:} 같은 fold에서 0.706(RF), 0.7115(extra trees) vs.\ 0.709.
 \item \emph{더 큰 cross-encoder (v20, ELECTRA-base):} 4배 느려서 4시간에 1 epoch의 35\%만 보고 혼자 0.66, 중단.
 \item \emph{dev를 속인 self-training (v21):} pseudo label을 붙인 test 쿼리 2,885개로 한 번 더 학습하니 dev는 올랐지만(0.7405→0.7430) Kaggle은 떨어졌다(0.779→0.775). test 쿼리 일부를 본 모델은 test를 dev와 다르게 채점하는데, dev로 학습한 스태커와 dev로 맞춘 온도는 이를 볼 수 없다. BM25 negative도 너무 쉬웠다(혼자 0.712→0.696).
-\item \emph{맥에서 다시 돌린 작은 버전 (v24):} GPU 예산이 끝난 뒤 리뷰별 cross-encoder를 맥에서 다시 학습했다(2.5시간, 1 epoch의 3분의 1, v16 상위 20개). 혼자 0.7025, v16과 쌓아도 0.718이라 final10을 유지했다.
+\item \emph{맥에서 다시 돌린 작은 버전 (v24):} GPU 예산이 끝난 뒤 리뷰별 cross-encoder를 맥에서 다시 학습했다(2.5시간, 1 epoch의 3분의 1, v16 상위 20개). 혼자 dev 0.7025, v16과 쌓아서 0.718, Kaggle 0.756이라 final10(0.779)이 계속 최고였다. 훨씬 짧은 학습(1 epoch의 3분의 1)과 작은 후보 수(50개가 아닌 20개)가 주된 이유라고 생각한다.
 \item \emph{라벨 없이 v17 확인:} train 20,000개(역시 모두 다른 상품)에서 겹침 해소가 BM25 R@10을 0.498에서 0.560으로 올려서, 제출 전에 믿을 수 있었다.
 \end{itemize}
 
@@ -219,10 +220,10 @@ Recall@10은 비슷한 상품 여러 개가 10칸에 들어가서 도움이 된�
 dev$\rightarrow$test 연결을 깬다.
 
 \section{결론, 재현성, LLM 사용}
-리뷰 5개로 비슷한 상품 50,000개 중 하나를 맞히려면 여러 방법이 함께 필요했다. recall을 위한 튜닝된 어휘 검색기와 집합 dense 인코더,
-세부를 위한 cross-encoder(특히 리뷰를 하나씩 읽는 것), 그리고 각 신호를 언제 믿을지 배우는 LambdaMART다. 가장 도움이 된 결정은
-BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 listwise cross-encoding, 그리고 모든 dev 지름길을 쓰기 전에 test 분포로
-확인한 것이다.
+이 과제는 모델 하나로는 부족했다. 정답을 상위 100개 안에 넣으려면 BM25와 집합 bi-encoder가 필요했고, 작은 차이를 보려면
+cross-encoder(특히 리뷰를 하나씩 읽는 것)가 필요했으며, 쿼리마다 어떤 신호를 얼마나 믿을지는 LambdaMART가 정했다. 돌아보면 가장 도움이
+된 선택은 BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 listwise cross-encoder, 그리고 dev에서 찾은 지름길을 쓰기 전에
+test 세트에서 먼저 확인한 것이었다.
 
 \textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})는 명령 하나로 최종 제출 파일을 다시 만든다:
 \texttt{STUDENT\_ID=2022320320 bash run\_all.sh}. 노트북 v01--v17을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트

@@ -41,7 +41,7 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 | v18 | 5-fold bi-encoder + LambdaMART on all 20k | 0.695 |
 | **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
 | v21 | + v19 CE self-trained with test pseudo labels, re-stacked (final11) | 0.775 |
-| v24 | per-review CE rerun on my Mac (smaller), stacked with v16 (dev 0.718) | not submitted |
+| v24 | per-review CE rerun on my Mac (smaller), stacked with v16 + v17 + v13 (final14) | 0.756 |
 
 Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook and log. The summary table for v02 to v09 is `figures/results_table_dev.csv`; the v16 ablation is printed in `notebooks/v16_ltr_fusion_v2.ipynb`.
 
@@ -76,7 +76,7 @@ scripts/       the GPU steps as Python scripts (v18-v24; they pick CUDA, Apple M
   pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   v17.py, v13.py    script versions of the v17 / v13 notebooks, used after v19
   chain_after_v19.sh    runs stack -> v17 -> v13 -> pseudo labels -> v20 -> stack -> v17 -> v13 in one go
-logs/          logs of the v18-v21 runs and of the final10 stacking
+logs/          logs of the v18-v21 runs, the final10 stacking and the v24 stacking
 cache/ models/ intermediate files (created automatically, not in git)
 submissions/   written by the code: one csv per step + the final <studentID>_final.csv (not in git)
 figures/       figures and tables made by the notebooks
@@ -132,9 +132,10 @@ The best model in this repository is therefore **final10 (Kaggle 0.779)**, made 
 * **v24 (Mac):** to keep going without AWS, `notebooks/v24_local_ce_mac.ipynb` re-trains the per-review listwise
   cross-encoder on my Mac (Apple GPU), starting from my v11 cross-encoder, scores the v16 top-20 and is stacked by
   `scripts/v24_stack.py` (-> final14). It is smaller than v19 (2.5 h of training instead of 4.75 h, top-20 instead of
-  top-50), so I only submit it if dev beats the v19 stack.
+  top-50).
   Result: the Mac cross-encoder alone gets dev R@10 0.7025 on the v16 top-20, and stacked with v16 only 0.718
-  (v16 0.7165, final10's AWS stack 0.7405). It is far below final10, so I did not submit it. The v16 top-20 holds the
+  (v16 0.7165, final10's AWS stack 0.7405). On Kaggle it got 0.756 (final14), below final10 (0.779) and even a bit
+  below the notebook-only v17 result (0.761), so final10 stays my best. The v16 top-20 holds the
   gold for only 80% of dev queries (v19 scored the hybrid top-50), and 2.5 h of training is about a third of an epoch.
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
