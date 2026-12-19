@@ -1,0 +1,254 @@
+\documentclass[acmsmall,nonacm,screen]{acmart}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{booktabs}
+\settopmatter{printacmref=false,printccs=false,printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\setcopyright{none}
+
+\begin{document}
+\title{Which Product Are These Reviews About? A Multi-Stage Retrieval Pipeline}
+\subtitle{DATA304 Big Data Analysis, Final Project}
+\author{Jin Junmin}
+\affiliation{\institution{Korea University}\city{Seoul}\country{Korea}}
+\email{2022320320 (Kaggle team: korea-dt-32)}
+
+\begin{abstract}
+I built a multi-stage retrieval pipeline that matches five reviews to one of 50,000 products. My best Kaggle public
+score is \textbf{0.779} Recall@10, up from 0.435 for plain BM25 and 0.608 for a fine-tuned dense retriever.
+Candidates come from a tuned BM25 and a fine-tuned Contriever bi-encoder that reads the five reviews as a set.
+A LambdaMART model re-ranks the top 100 with 41 features. The biggest late gain came from a cross-encoder that
+reads one review at a time and is trained with a listwise loss against same-category look-alikes; stacking it with
+the LambdaMART score raised dev R@10 from 0.7165 to 0.7405 (Kaggle 0.761 to 0.779). Two post-processing steps use
+the structure of the test set: inserting the product of a near-identical training review set (+0.013), and lowering
+products that many test queries claim at once, since no two test instances share a product (+0.019).
+\end{abstract}
+\maketitle
+
+\section{Data and How I Validated}
+Each instance has five reviews of one unknown product, and I return 10 product IDs out of 50,000 (Recall@10).
+There are 20,000 training instances (gold item and category path) and 19,858 test instances. Four facts shaped my design.
+\emph{One narrow domain:} all 500 leaf categories are home, kitchen and furniture (295 leaves in Kitchen \& Dining alone),
+so there are many look-alikes and small details (size, count, material, brand) decide the answer.
+\emph{Uneven metadata:} titles have 19 words on average, features 127, and 40\% of descriptions are empty.
+\emph{Noisy queries:} a review has 79 words, about 400 per instance, and many sentences are about shipping or gifts.
+\emph{No repeats:} each training product appears once, and test products never repeat inside the test set.
+
+\textbf{Dev split.} I held out 2,000 random training instances as dev (seed 42) and trained on the other 18,000 (``fit'').
+Dev queries always search the full catalog, like on Kaggle.
+
+\textbf{A hypothesis I had to reject.} I first thought the test products were the catalog items not in training.
+Removing fit products from the dev candidates made tuned BM25 jump from 0.498 to 0.579. But I could check this on test
+without labels: in the BM25 top-1 groups with the highest dev precision (0.47--0.74), 47--48\% of the test top-1
+predictions were training products, which is impossible if the sets were disjoint. So about half of the test products
+are also training products, and I kept the full catalog. This later became the review-neighbour step (v13).
+
+\section{Model and Prediction Method}
+My final solution has six steps (Figure~\ref{fig:framework}). Each step is more expensive but more accurate than the
+one before, like the multi-stage ranking from class.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum height=11mm, fill=#1},
+  box/.default=white, ar/.style={-{Stealth[length=2mm]}, semithick}]
+\node[box=gray!12] (rev) at (0,1.1) {5 reviews};
+\node[box=gray!12] (cat) at (0,-1.1) {catalog\\(title, store,\\features, desc.)};
+\node[box=blue!8] (bm) at (3.3,1.1) {BM25\\title$\times$5, store$\times$2\\$k_1{=}3,\ b{=}1$};
+\node[box=blue!8] (de) at (3.3,-1.1) {Contriever bi-encoder\\mean of 5 reviews\\(InfoNCE, hard neg.)};
+\node[box=blue!8] (rrf) at (6.3,0) {weighted\\RRF\\top-100};
+\node[box=orange!12] (lm) at (9.3,1.1) {LambdaMART v16\\41 features (BM25,\\dense, CEs, MaxSim,\\category/brand)};
+\node[box=red!10] (ce) at (9.3,-1.1) {per-review listwise\\cross-encoder\\(MiniLM-L12, v19)};
+\node[box=orange!12] (st) at (12.2,0) {stacking\\LambdaMART};
+\node[box=green!10] (dc) at (14.8,0) {v17\\one-to-one\\deconfliction};
+\node[box=green!10] (nb) at (17.4,0) {v13\\review-\\neighbour\\insertion};
+\node[box=gray!12] (out) at (19.8,0) {top-10\\product\\IDs};
+\draw[ar] (rev) -- (bm); \draw[ar] (rev) -- (de); \draw[ar] (cat) -- (de); \draw[ar] (cat) -- (bm);
+\draw[ar] (bm) -- (rrf); \draw[ar] (de) -- (rrf); \draw[ar] (rrf) -- (lm); \draw[ar] (rrf) -- (ce);
+\draw[ar] (lm) -- (st); \draw[ar] (ce) -- (st); \draw[ar] (st) -- (dc); \draw[ar] (dc) -- (nb); \draw[ar] (nb) -- (out);
+\end{tikzpicture}}
+\caption{Final framework. Blue: candidate generation. Orange/red: re-ranking. Green: test-set post-processing.}
+\label{fig:framework}
+\end{figure}
+
+\textbf{Step 1a: BM25.} The query is the five reviews joined. The document is the title repeated 5 times, the store twice,
+then features and description, a simple way to weight fields like BM25F. With $k_1{=}3.0$ and $b{=}1.0$, strong length
+normalization helps because feature lists are long, and a large $k_1$ lets product words that several reviews repeat count more.
+
+\textbf{Step 1b: dense retrieval with a set encoder.} I start from \texttt{facebook/contriever-msmarco}. Each review is
+encoded alone (128 tokens) and the query vector is the mean of the five review vectors; products are encoded from
+``title. store. features. description'' (256 tokens). Nothing is cut and review order does not matter, and the mean
+works like a centroid: what the reviews share (the product) stays, single off-topic complaints fade out.
+
+\textbf{Hybrid.} Weighted reciprocal-rank fusion, $\alpha/r_{\text{BM25}} + (1-\alpha)/r_{\text{dense}}$ with $\alpha{=}0.2$
+tuned on dev. BM25 catches exact tokens (``16 oz'', brands); the dense model catches paraphrases (``keeps coffee hot''
+vs.\ ``double-wall insulated''). The hybrid top-100 contains the gold product for 94.6\% of dev queries.
+
+\textbf{Step 2: re-ranking features and LambdaMART (v16).} Two fine-tuned cross-encoders (MiniLM-L6/L12), a
+ColBERT-style late-interaction model (MaxSim), and category/brand agreement between reviews and product, plus BM25 per
+field and per review and cosine scores from three dense models: 41 features with ranks and z-scores within the query.
+A LightGBM lambdarank model learns the fusion, because the right weighting changes per query (lexical when reviews name
+a brand, dense and category when they are vague).
+
+\textbf{Step 3: per-review listwise cross-encoder and stacking (v19).} 79\% of my wrong top-1 products were in the
+same leaf category as the gold, so the hard part is telling look-alikes apart. A MiniLM-L12 cross-encoder reads
+\emph{one review and the product at a time} (so no review is cut) and averages the five review scores. A second
+LambdaMART stacks its score with the v16 score.
+
+\textbf{Step 4: test deconfliction (v17).} All test instances are different products, but 41\% of test queries shared
+their v16 top-1 with another test query (6.6\% on dev). I turn each query's top-100 scores into probabilities
+$p_q(i)$ with a softmax (temperature fitted on dev by NLL) and lower products that other test queries claim:
+\[ s'_q(i) = \log p_q(i) - g \cdot \log\Big(1 + \textstyle\sum_{q' \neq q} p_{q'}(i)\Big), \qquad g = 3. \]
+
+\textbf{Step 5: review-neighbour insertion (v13).} Since half of the test products are training products, a test
+instance can have a training instance of the same product. For each test query I find the most similar training
+review set (fine-tuned cosine and BM25 over review text) and insert its gold product into the top-10 when the match is
+strong enough. ``Strong enough'' is set without labels: I compare the test similarity distribution with a null
+distribution (queries searched against other training instances, where no true match exists), estimate a local
+false-discovery rate with 95\% Wilson bounds, and insert only when the match probability beats the replaced slot.
+
+\section{Training Process}
+\textbf{Preprocessing.} I remove HTML tags and video placeholders. For BM25 the text is lowercased and tokenized,
+dropping stop words; neural models get the cleaned raw text.
+
+\textbf{Using the five reviews.} BM25 uses one joined query (beat fusing five queries, 0.498 vs.\ 0.448). The
+bi-encoder averages five separately encoded reviews, which after fine-tuning was clearly better than joining and
+allows review dropout. The v19 cross-encoder scores each review separately and averages.
+
+\textbf{Bi-encoder (v05, v06).} InfoNCE with in-batch negatives (batch 32, $\tau{=}0.05$), shared weights, 2 epochs,
+AdamW $2\cdot10^{-5}$; duplicates of the gold product in the batch are masked. \emph{Review dropout:} every step keeps a
+random 3--5 reviews in random order, so one product gives many queries. \emph{Hard negatives} from my own dense and BM25
+top-30 gave most of the gain (0.5875 to 0.641), and \emph{self-training} on 1,367 confidently pseudo-labelled test
+queries (BM25 and dense agree, dev precision 0.90 at that margin) added a little (0.6465).
+
+\textbf{Aspect multi-task learning (v14).} Following MtBERT from class I added taxonomy-level and brand heads. Joint
+training hurt ranking even after giving the new heads their own learning rate ($10^{-3}$), so the final version is
+decoupled (one more ranking epoch, then heads on frozen embeddings): dense R@10 0.6685, level-1 accuracy 0.93.
+
+\textbf{Cross-encoders (v08, v11, v19).} Listwise softmax cross-entropy (ListNet top-1) over a group of the gold product
+and negatives from my own stage-1 ranking. The zero-shot MS MARCO cross-encoder got 0.394 alone; LTR fine-tuning gave
+0.607 (L6) and 0.6625 (L12, 512 tokens). In v19 the input is one review per pair and the group has 16 products:
+the gold, 10 hybrid top-30 negatives and 5 products of the same leaf, ranked by zero-shot similarity. Trained 2 epochs
+(18,000 steps, lr $2\cdot10^{-5}$, gradient checkpointing) on an AWS L4 GPU; alone it reaches \textbf{0.712} on the
+hybrid top-50.
+
+\textbf{LambdaMART (v09, v16, stacking).} The neural models were trained on fit, so their fit scores are over-confident;
+the rankers therefore learn from the 2,000 dev queries with 5-fold CV and early stopping (lambdarank, NDCG@10
+truncation 20, learning rate 0.03, 31 leaves). The stacking ranker picks its feature set by CV (v16 + CE: 0.7405).
+
+\textbf{Reproducibility.} Seeds are fixed to 42 (Python, NumPy, PyTorch, LightGBM), the split is cached, and
+\texttt{run\_all.sh} plus the AWS scripts reproduce the submissions.
+
+\section{Experimental Results}
+\begin{table}[t]
+\caption{Recall@10 on dev (2,000 held-out queries, full catalog) and on the Kaggle public leaderboard.
+* marks the comparisons the guideline asks for (BM25, dense retrieval, fine-tuning with learning-to-rank).}
+\label{tab:main}
+\small
+\begin{tabular}{llccc}
+\toprule
+Ver. & Method & Dev R@10 & Dev R@100 & Kaggle \\
+\midrule
+v02 & BM25 default ($k_1{=}1.2$, $b{=}0.75$) * & 0.413 & 0.768 & 0.435 \\
+v03 & BM25 tuned (title$\times$5, store$\times$2, $k_1{=}3$, $b{=}1$) * & 0.498 & 0.830 & 0.520 \\
+v04 & Dense zero-shot Contriever, mean of reviews * & 0.407 & 0.784 & 0.434 \\
+v04 & Hybrid BM25 + zero-shot dense & 0.511 & 0.859 & 0.541 \\
+v05 & Dense fine-tuned (InfoNCE, review dropout) * & 0.5875 & 0.9265 & 0.608 \\
+v05 & Hybrid BM25 + fine-tuned dense & 0.621 & 0.930 & 0.633 \\
+v06 & Hybrid + hard negatives + self-training & 0.6555 & 0.941 & 0.685 \\
+v07 & + category re-rank & 0.6605 & 0.9445 & 0.688 \\
+v08 & Cross-encoder listwise LTR + stage-1 score * & -- & -- & 0.698 \\
+v09 & LambdaMART, 27 features * & 0.6965 & 0.941 & 0.716 \\
+v13 & v09 + review-neighbour insertion & -- & -- & 0.729 \\
+v14 & Hybrid with aspect-infused dense & 0.678 & 0.9455 & 0.698 \\
+v15 & Late interaction (MaxSim) + stage-1 & 0.658 & -- & 0.686 \\
+v16 & LambdaMART v2 (41 features) + v13 & 0.7165 & 0.946 & 0.742 \\
+v17 & v16 + deconfliction ($g{=}3$) + v13 & -- & -- & 0.761 \\
+v18 & 5-fold bi-encoders, LambdaMART on 20k queries & 0.6575 & -- & 0.695 \\
+\textbf{v19} & \textbf{+ per-review listwise CE (stacked) + v17 + v13} & \textbf{0.7405} & \textbf{0.9475} & \textbf{0.779} \\
+v21 & v19 + CE self-trained with test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} lists every step. Dev and Kaggle move together up to v09, so dev was a good guide. The biggest
+gains came from tuning BM25 (+0.085 on Kaggle), fine-tuning the bi-encoder (+0.17 over zero-shot dense), hard negatives
+with self-training (+0.05) and LambdaMART fusion (+0.03). Then model changes (v11, v14, v15) moved Kaggle by at most
+$\pm$0.01, and the two test-set steps added +0.045 (0.716 to 0.761). The per-review cross-encoder gave the last +0.018.
+
+\textbf{Ablations and negative results.}
+\begin{itemize}
+\item \emph{Feature groups in v16:} all variants were within 0.003 (0.7125--0.7165), less than the noise on 2,000
+queries ($\pm$0.01). The ranker was limited by its training data, not by features of that kind.
+\item \emph{More training data for the ranker (v18):} retraining the bi-encoder in 5 folds so LambdaMART could learn
+from 20,000 queries lowered dev to 0.6575: 10$\times$ more queries did not make up for weaker features.
+\item \emph{Category as a filter:} the query's top-10 predicted leaves keep the gold 98\% of the time, but filtering
+lowered dense R@10 (0.561 to 0.553). Category cannot separate look-alikes, so I use it only for training and features.
+\item \emph{Random forest instead of LambdaMART:} 0.706 (RF) and 0.7115 (extra trees) vs.\ 0.709 on the same folds.
+\item \emph{A bigger cross-encoder (v20, ELECTRA-base):} 4$\times$ slower, saw 35\% of an epoch in 4 h, 0.66 alone; stopped.
+\item \emph{Self-training that fooled dev (v21):} one more round with 2,885 pseudo-labelled test queries raised dev
+(0.7405 to 0.7430) but lowered Kaggle (0.779 to 0.775). A model that saw some test queries scores test differently from
+dev, which a dev-trained stacker and a dev-fitted temperature cannot see; its BM25 negatives were also too easy (0.712 to 0.696 alone).
+\item \emph{Checking v17 without labels:} on the 20,000 training instances (also all different products),
+deconfliction raised BM25 R@10 from 0.498 to 0.560, so I trusted it before submitting.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\linewidth]{figures/v10_recall_by_category.png}\hfill
+\includegraphics[width=0.49\linewidth]{figures/v16_feature_importance.png}
+\caption{Left: dev Recall@10 by top-level category. Right: LambdaMART v16 feature importance (gain).}
+\label{fig:analysis}
+\end{figure}
+
+\section{Case Study and Discussion}
+\textbf{Success: incense (TR15732).} The reviews say the incense ``brought him good luck'' and talk about tubes and a
+box. The gold, ``Good Luck -- Box of Six 20 Gram Tubes -- HEM Incense'', is ranked first: ``good luck'' appears in
+several reviews and in the title, which the title-weighted BM25 rewards, and the tubes/box talk matches the title.
+Ranks 2 and 3 are other HEM packs, so the model also got the brand and product type.
+
+\textbf{Success: fireplace tools (TR13511).} No review names the brand (``lots of tools, very heavy'', ``shovel'',
+``poker''), but the SHINESTAR 5-piece set is first. The dense and category signals put the query in Fireplace Tools,
+and ``heavy duty'' plus the listed tools match this title better than other 5-piece sets.
+
+\textbf{Failure: macrame photo display (TR00670).} The reviews say ``cute'', ``wall decoration'', ``DIY'', and that a
+12-year-old hung photos on it. The gold (a Bealuffe macrame display) is 44th, behind two other brands' macrame photo
+displays. No colour, size or brand is mentioned, so nothing separates them. This is the typical error: only 3.0\% of
+failures had a top-1 from the gold's store, so the confusion is with look-alikes from other brands.
+
+\textbf{Failure: candle holder (TR12005).} The reviews mention glaze, a vintage look, and that large candles do not fit.
+The gold, a ceramic candlestick holder, is 12th; the top 3 were metal holders. ``Ceramic'' never appears and must be
+inferred from ``glaze''. The earlier cross-encoders saw only the first 45 words of each review; reading each review
+whole is exactly what the v19 cross-encoder fixed.
+
+\textbf{Error breakdown.} Of the v09 dev failures, 19\% are stage-1 misses (gold not in the top 100) and 81\% are
+ranking errors. Recall is lowest for Storage \& Organization (0.56) and Furniture (0.59), where products are generic
+and reviews rarely state sizes, and highest for Home D\'ecor (0.73) and Kitchen \& Dining (0.72) (Figure~\ref{fig:analysis}).
+
+\textbf{What I learned.} (1) Useless reviews dilute the query; a learned weight per review is a natural next step.
+(2) Look-alike products set a ceiling, and Recall@10 helps because several look-alikes fit in 10 slots.
+(3) Truncation hides details, so scoring reviews one by one mattered. (4) A ranker trained on 2,000 dev queries saturates
+quickly. (5) The test set has structure (unique products, overlap with training) that a single-query model ignores,
+and using it gave more than any model change in the last week. (6) Anything trained on test queries breaks the dev
+$\rightarrow$ test link of a dev-trained stacker.
+
+\section{Conclusion, Reproducibility and LLM Usage}
+Matching five noisy reviews to one of 50,000 look-alike products needed several methods together: a tuned lexical
+retriever and a set-based dense encoder for recall, cross-encoders (above all one that reads each review on its own)
+for detail, and LambdaMART to learn when to trust each signal. The decisions that helped most were tuning BM25 length
+normalization, encoding reviews as a set with review dropout, per-review listwise cross-encoding, and checking every dev
+shortcut against the test distribution before using it.
+
+\textbf{Reproducibility.} The repository (\texttt{quasi-a/20262R0136DATA30400}) has one notebook per version, shared
+code in \texttt{src/}, the AWS scripts in \texttt{scripts/}, and \texttt{run\_all.sh}. v01--v17 ran on a Mac mini
+(Apple GPU, MPS); v18--v23 ran on an AWS SageMaker notebook (L4 GPU).
+
+\textbf{Pretrained models.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} and
+\texttt{-L-12-v2} (and \texttt{ms-marco-electra-base} in the stopped v20 run), trained on CCNet, Wikipedia and MS MARCO;
+none was fine-tuned on Amazon product data.
+
+\textbf{LLM usage.} I made no external LLM API calls (0 of the 1,000 allowed GPT-4o mini calls), and no review text was
+sent to any external service. I used an LLM assistant to help write and debug code and to draft and polish this report,
+and I checked all content and numbers myself.
+\end{document}

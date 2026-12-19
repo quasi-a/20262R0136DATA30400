@@ -66,10 +66,11 @@ scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVID
   aws_v20_selftrain_ce.py   second cross-encoder (ELECTRA-base) on fit + pseudo-labelled test queries (too slow, stopped)
   aws_v21_selftrain_ce.py   one more round for the v19 cross-encoder with pseudo labels, scored on the stack's top-60
   aws_chain_v21.sh          v21 -> v17 -> v13 (final11)
-  aws_v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives + pseudo labels), top-100, final stack
+  aws_v22_second_ce.py      second per-review cross-encoder from scratch (v19 negatives, no pseudo labels), top-100, final stack
   aws_chain_v22.sh          v22 -> v17 -> v13 (final12)
   aws_v23_third_ce.py       third per-review cross-encoder (other seed, description before features), stacked with v22
   aws_chain_v23.sh          v23 -> v17 -> v13 (final13), the last GPU job before the AWS budget ends
+  v24_stack.py              stacking + v17 + v13 for the Mac cross-encoder of notebooks/v24_local_ce_mac.ipynb
   aws_stack.py              LambdaMART on v16 + v19 (+ v20) scores, 5-fold CV on dev, falls back to v16 if not better
   aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
@@ -114,9 +115,21 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
   so the model partly unlearned the hard cases. The stack went up on dev (0.7430) but down on Kaggle (0.775).
   I think the test pseudo labels broke the dev -> test link: a model that saw some test queries in training scores
   test differently from dev, and the dev-trained stacker and the v17 temperature cannot see that.
-* **v22 (running):** a second MiniLM-L12 per-review cross-encoder trained from scratch with v19's hard negatives
+* **v22:** a second MiniLM-L12 per-review cross-encoder trained from scratch with v19's hard negatives
   and a different seed, **without** test pseudo labels, scored on the stack's top-100, then one LambdaMART over
-  [v19 stack, v22 CE] (v21 left out for the reason above).
+  [v19 stack, v22 CE] (v21 left out for the reason above). It finished training (18,000 steps, loss 2.57 -> 1.50).
+* **v23:** a third cross-encoder (seed 123, description before features), chained after v22.
+
+**What happened to v22 and v23.** My AWS console session expired overnight while v22 was scoring, and the AWS budget
+ran out before I could sign in again; after that the account was not allowed to start the notebook instance any more.
+So I could not download the v22 / v23 scores or the final12 / final13 files, and they are not in this repository.
+The best model in this repository is therefore **final10 (Kaggle 0.779)**, made by `aws_v19_category_ce.py` ->
+`aws_stack.py` -> `aws_v17.py` -> `aws_v13.py`.
+
+* **v24 (Mac):** to keep going without AWS, `notebooks/v24_local_ce_mac.ipynb` re-trains the per-review listwise
+  cross-encoder on my Mac (Apple GPU), starting from my v11 cross-encoder, scores the v16 top-20 and is stacked by
+  `scripts/v24_stack.py` (-> final14). It is smaller than v19 (2.5 h of training instead of 4.75 h, top-20 instead of
+  top-50), so I only submit it if dev beats the v19 stack.
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
 very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).

@@ -6,7 +6,10 @@ This module never imports torch: on macOS, PyTorch and LightGBM each bundle an O
 both in one process can crash the kernel when LightGBM starts training.
 """
 import numpy as np
-import lightgbm as lgb
+try:
+    import lightgbm as lgb
+except ImportError:  # lightgbm is only needed when a ranker is trained
+    lgb = None
 from sklearn.model_selection import GroupKFold
 
 LGB_PARAMS = dict(objective="lambdarank", metric="ndcg", ndcg_eval_at=[10], lambdarank_truncation_level=20,
