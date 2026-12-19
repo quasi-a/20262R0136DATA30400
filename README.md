@@ -2,7 +2,7 @@
 
 Given five reviews of one product, I retrieve the correct product out of 50,000 catalog items (metric: Recall@10).
 
-**Best Kaggle public score: 0.779** (0.77903, `2022320320_final10.csv`: v19 cross-encoder stacked with v16, then v17 + v13).
+**Best Kaggle public score: 0.779** (0.77903, submitted on Kaggle as `2022320320_final10.csv`: v19 cross-encoder stacked with v16, then v17 + v13).
 `run_all.sh` reproduces it end-to-end (see "How to reproduce").
 
 ## My final method
@@ -42,7 +42,7 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 | **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
 | v21 | + v19 CE self-trained with test pseudo labels, re-stacked (final11) | 0.775 |
 
-Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook. The summary table is `figures/results_table_dev.csv` (v02 to v09) and `cache/v16_ablation.csv` (v16).
+Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook and log. The summary table for v02 to v09 is `figures/results_table_dev.csv`; the v16 ablation is printed in `notebooks/v16_ltr_fusion_v2.ipynb`.
 
 ## Folders
 
@@ -59,7 +59,7 @@ src/           shared code
   dense_mt.py    bi-encoder with category / brand heads                           (v14)
   colbert.py     late interaction (MaxSim)                                        (v15)
   deconflict.py  test-set deconfliction                                           (v17)
-notebooks/     v01 ... v18, one per step (see below)
+notebooks/     v01 ... v21 and v24, one per step (see below)
 scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVIDIA L4)
   aws_v18_kfold.py          5-fold bi-encoder + LambdaMART on all 20k queries (dev R@10 0.658, worse than v16, not used)
   aws_v19_category_ce.py    category-aware multi-task bi-encoder + per-review listwise cross-encoder (final10, 0.779)
@@ -75,15 +75,17 @@ scripts/       experiments that run on the AWS GPU notebook (ml.g6.2xlarge, NVID
   aws_pseudo.py             picks the pseudo labels for v20 from the stacked v19 ranking
   aws_v17.py, aws_v13.py    script versions of the v17 / v13 notebooks, so the last steps run on AWS too
   aws_chain_after_v19.sh    runs stack -> v17 -> v13 -> pseudo labels -> v20 -> stack -> v17 -> v13 in one go
+logs/          logs of the AWS runs (v18-v21) and of the final10 stacking
 cache/ models/ intermediate files (created automatically, not in git)
-submissions/   one csv per version + the final <studentID>_final.csv
-figures/       figures and tables for the report
-run_all.sh     runs everything in the right order
+submissions/   written by the code: one csv per step + the final <studentID>_final.csv (not in git)
+figures/       figures and tables made by the notebooks
+report/        the report (ACM template): main.tex, report.pdf, and a Korean reading copy
+run_all.sh     runs everything in the right order (the only script needed to reproduce the final result)
 ```
 
-Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used), v19 and v20 AWS runs (notebooks with the run logs; the code is in scripts/).
+Notebooks: v01 data exploration and split, v02 TF-IDF/BM25, v03 BM25 tuning (and why I did not remove training products from the candidates), v04 zero-shot dense + hybrid, v05 bi-encoder fine-tuning, v06 hard negatives + self-training, v07 category classifiers, v08 cross-encoder LTR, v09 LambdaMART, v10 results and case studies, v11 bigger cross-encoder, v12 stacking, v14 bi-encoder with category heads, v15 late interaction, v16 LambdaMART v2, v17 test deconfliction, v13 neighbour insertion (runs last and writes the final file), v18 5-fold experiment on AWS (not used), v19 / v20 / v21 AWS runs (notebooks with the run logs; the code is in scripts/), v24 the smaller rerun on my Mac (not used).
 
-## The AWS rounds (v19, v20, v21)
+## The last rounds (v19 to v24)
 
 When I looked at the errors again, 79% of the wrong top-1 products were in the same leaf category as the gold product.
 So the category is usually right, and the hard part is telling look-alike products of one category apart.
@@ -107,7 +109,7 @@ lowered dev R@10. So in v19 I used the category for training instead (lecture: i
   and the listwise loss with same-leaf negatives trains exactly the hard case (look-alike products).
 * v20 (a 4x slower ELECTRA-base cross-encoder) saw only 35% of one epoch in 4 h and got 0.66, so I stopped it before
   the 4.6 h of test scoring and used the GPU for v21.
-* **v21 (running):** the v19 cross-encoder trains one more round on fit + 2,885 pseudo-labelled test queries
+* **v21:** the v19 cross-encoder trains one more round on fit + 2,885 pseudo-labelled test queries
   (stacked top-1 with dev precision >= 0.80 at that confidence, each product once), and scores the top-60 of the
   stacked ranking (before, products that only v16 found had no cross-encoder score).
   It came out weaker alone (0.696 on the stack's top-60), and its training loss went up (1.10 -> 1.27). My reading:
@@ -170,7 +172,7 @@ Notes:
 * I ran v01-v17 on a Mac mini (Apple M6, 32 GB, PyTorch MPS); v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS), the rest runs on CPU in minutes. I did not time one clean end-to-end run on the Mac. The GPU part of `run_all.sh` took about 9 hours on an AWS ml.g6.2xlarge (NVIDIA L4): v19 about 7.2 hours (bi-encoder 55 min, cross-encoder 4.75 h, scoring 2.5 h), the rest under an hour.
 * GPU kernels are not bit-for-bit deterministic, so a rerun of v19 can differ slightly in the last digits even with all seeds fixed.
 * I did not upload trained models or caches: every file in `cache/` and `models/` is rebuilt by the code above. (The trained v19 models stayed on the AWS instance, which I could no longer start after the course budget ended.)
-* `SMOKE=1 bash run_all.sh` runs everything with tiny settings, only to check that the code runs.
+* `SMOKE=1` makes the notebooks run with tiny settings, only to check that the code runs (I used it for the notebooks; I did not test it for the whole script).
 
 If something breaks on macOS:
 * `Library not loaded: libomp.dylib` -> `brew install libomp`, then restart the kernel.
@@ -181,6 +183,7 @@ If something breaks on macOS:
 
 * `facebook/contriever-msmarco` (CCNet / Wikipedia, fine-tuned on MS MARCO)
 * `cross-encoder/ms-marco-MiniLM-L-6-v2`, `cross-encoder/ms-marco-MiniLM-L-12-v2` (MS MARCO)
+* `cross-encoder/ms-marco-electra-base` (MS MARCO; only in the stopped v20 run, not in the final result)
 
 None of them was fine-tuned on Amazon product data.
 
