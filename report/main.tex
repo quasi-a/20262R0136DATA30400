@@ -12,6 +12,7 @@
 \author{Jin Junmin}
 \affiliation{\institution{Korea University}\city{Seoul}\country{Korea}}
 \email{2022320320 (Kaggle team: korea-dt-32)}
+\authorsaddresses{}   % no contact-information block at the bottom of page 1
 
 \begin{abstract}
 I built a multi-stage retrieval pipeline that matches five reviews to one of 50,000 products. My best Kaggle public
@@ -137,8 +138,8 @@ hybrid top-50.
 the rankers therefore learn from the 2,000 dev queries with 5-fold CV and early stopping (lambdarank, NDCG@10
 truncation 20, learning rate 0.03, 31 leaves). The stacking ranker picks its feature set by CV (v16 + CE: 0.7405).
 
-\textbf{Reproducibility.} Seeds are fixed to 42 (Python, NumPy, PyTorch, LightGBM), the split is cached, and
-\texttt{run\_all.sh} plus the AWS scripts reproduce the submissions.
+\textbf{Reproducibility.} Seeds are fixed to 42 (Python, NumPy, PyTorch, LightGBM) and the split is cached;
+\texttt{run\_final.sh} reproduces the final submission (Section 6).
 
 \section{Experimental Results}
 \begin{table}[t]
@@ -242,9 +243,9 @@ for detail, and LambdaMART to learn when to trust each signal. The decisions tha
 normalization, encoding reviews as a set with review dropout, per-review listwise cross-encoding, and checking every dev
 shortcut against the test distribution before using it.
 
-\textbf{Reproducibility.} The repository (\texttt{quasi-a/20262R0136DATA30400}) has one notebook per version, shared
-code in \texttt{src/}, the AWS scripts in \texttt{scripts/}, and \texttt{run\_all.sh}. v01--v17 ran on a Mac mini
-(Apple GPU, MPS); v18--v23 ran on an AWS SageMaker notebook (L4 GPU).
+\textbf{Reproducibility.} The repository (\texttt{quasi-a/20262R0136DATA30400}) reproduces my final submission with one
+command, \texttt{STUDENT\_ID=2022320320 bash run\_final.sh}: it runs the notebooks v01--v17 (Mac mini, Apple GPU) and then the
+GPU scripts for v19, stacking, v17 and v13 (AWS SageMaker, NVIDIA L4, about 9 hours), and writes \texttt{2022320320\_final.csv}.
 
 \textbf{Pretrained models.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} and
 \texttt{-L-12-v2} (and \texttt{ms-marco-electra-base} in the stopped v20 run), trained on CCNet, Wikipedia and MS MARCO;

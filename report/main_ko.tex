@@ -17,6 +17,7 @@
 \author{진준민}
 \affiliation{\institution{고려대학교}\city{서울}\country{대한민국}}
 \email{2022320320 (Kaggle 팀: korea-dt-32)}
+\authorsaddresses{}   % no contact-information block at the bottom of page 1
 
 \begin{abstract}
 리뷰 5개를 상품 50,000개 중 하나에 매칭하는 다단계 검색 파이프라인을 만들었다. 최고 Kaggle public 점수는
@@ -132,8 +133,7 @@ AWS L4 GPU에서 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient checkpointi
 5-fold CV와 early stopping으로 학습한다(lambdarank, NDCG@10 truncation 20, 학습률 0.03, leaf 31). 스태킹 랭커는 CV로 피처 집합을
 고른다(v16 + CE: 0.7405).
 
-\textbf{재현성.} seed는 42로 고정(Python, NumPy, PyTorch, LightGBM), 분할은 캐시되고, \texttt{run\_all.sh}와 AWS 스크립트로 제출
-파일을 다시 만든다.
+\textbf{재현성.} seed는 42로 고정(Python, NumPy, PyTorch, LightGBM)하고 분할은 캐시한다. \texttt{run\_final.sh}가 최종 제출 파일을 다시 만든다(6장).
 
 \section{실험 결과}
 \begin{table}[t]
@@ -225,8 +225,9 @@ dev$\rightarrow$test 연결을 깬다.
 BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 listwise cross-encoding, 그리고 모든 dev 지름길을 쓰기 전에 test 분포로
 확인한 것이다.
 
-\textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})에 버전별 노트북, \texttt{src/}의 공용 코드, \texttt{scripts/}의 AWS
-스크립트, \texttt{run\_all.sh}가 있다. v01--v17은 Mac mini(Apple GPU, MPS), v18--v23은 AWS SageMaker 노트북(L4 GPU)에서 돌렸다.
+\textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})는 명령 하나로 최종 제출 파일을 다시 만든다:
+\texttt{STUDENT\_ID=2022320320 bash run\_final.sh}. 노트북 v01--v17(Mac mini, Apple GPU)을 돌린 뒤 v19, 스태킹, v17, v13 GPU 스크립트
+(AWS SageMaker, NVIDIA L4, 약 9시간)를 실행해 \texttt{2022320320\_final.csv}를 만든다.
 
 \textbf{사전학습 모델.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2}, \texttt{-L-12-v2}
 (중단한 v20에서는 \texttt{ms-marco-electra-base}). CCNet, Wikipedia, MS MARCO로 학습됐고 Amazon 상품 데이터로 파인튜닝된 것은 없다.
