@@ -190,6 +190,8 @@ lowered dense R@10 (0.561 to 0.553). Category cannot separate look-alikes, so I 
 \item \emph{Self-training that fooled dev (v21):} one more round with 2,885 pseudo-labelled test queries raised dev
 (0.7405 to 0.7430) but lowered Kaggle (0.779 to 0.775). A model that saw some test queries scores test differently from
 dev, which a dev-trained stacker and a dev-fitted temperature cannot see; its BM25 negatives were also too easy (0.712 to 0.696 alone).
+\item \emph{A smaller rerun on my Mac (v24):} after the AWS budget ended I re-trained the per-review cross-encoder on
+the Mac (2.5 h, a third of an epoch, top-20 of v16). Alone 0.7025, stacked with v16 only 0.718, so I kept final10.
 \item \emph{Checking v17 without labels:} on the 20,000 training instances (also all different products),
 deconfliction raised BM25 R@10 from 0.498 to 0.560, so I trusted it before submitting.
 \end{itemize}

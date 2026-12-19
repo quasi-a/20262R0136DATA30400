@@ -130,6 +130,9 @@ The best model in this repository is therefore **final10 (Kaggle 0.779)**, made 
   cross-encoder on my Mac (Apple GPU), starting from my v11 cross-encoder, scores the v16 top-20 and is stacked by
   `scripts/v24_stack.py` (-> final14). It is smaller than v19 (2.5 h of training instead of 4.75 h, top-20 instead of
   top-50), so I only submit it if dev beats the v19 stack.
+  Result: the Mac cross-encoder alone gets dev R@10 0.7025 on the v16 top-20, and stacked with v16 only 0.718
+  (v16 0.7165, final10's AWS stack 0.7405). It is far below final10, so I did not submit it. The v16 top-20 holds the
+  gold for only 80% of dev queries (v19 scored the hybrid top-50), and 2.5 h of training is about a third of an epoch.
 
 The first full v19 run crashed after 70 minutes of cross-encoder training (a tokenizer truncation error on a
 very long review: `only_second` truncation cannot work when the review alone is longer than 384 tokens).

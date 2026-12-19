@@ -1,0 +1,235 @@
+\documentclass[acmsmall,nonacm,screen]{acmart}
+\usepackage{fontspec}
+\setmainfont{Noto Serif CJK KR}
+\setsansfont{Noto Sans CJK KR}
+\setmonofont{Noto Sans Mono CJK KR}
+\XeTeXlinebreaklocale "ko"
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{booktabs}
+\settopmatter{printacmref=false,printccs=false,printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\setcopyright{none}
+
+\begin{document}
+\title{이 리뷰들은 어떤 상품에 대한 것일까? 다단계 검색 파이프라인}
+\subtitle{DATA304 빅데이터분석 기말 프로젝트 (한국어 번역본, 읽기용)}
+\author{진준민}
+\affiliation{\institution{고려대학교}\city{서울}\country{대한민국}}
+\email{2022320320 (Kaggle 팀: korea-dt-32)}
+
+\begin{abstract}
+리뷰 5개를 상품 50,000개 중 하나에 매칭하는 다단계 검색 파이프라인을 만들었다. 최고 Kaggle public 점수는
+Recall@10 \textbf{0.779}로, 기본 BM25의 0.435, 파인튜닝한 dense 검색기의 0.608보다 높다. 후보는 튜닝한 BM25와,
+리뷰 5개를 집합으로 읽는 파인튜닝 Contriever bi-encoder로 만든다. LambdaMART가 상위 100개를 41개 피처로 다시
+순위 매긴다. 막판에 가장 크게 오른 것은 리뷰를 하나씩 읽고, 같은 카테고리의 비슷한 상품들과 listwise loss로 학습한
+cross-encoder였다. 이 점수를 LambdaMART 점수와 쌓으니 dev R@10이 0.7165에서 0.7405로(Kaggle 0.761에서 0.779로)
+올랐다. test 세트의 구조를 이용한 후처리도 두 가지 있다. 거의 같은 train 리뷰 세트의 상품을 끼워 넣는 것(+0.013),
+그리고 test 인스턴스끼리 상품이 겹치지 않으므로 여러 test 쿼리가 동시에 고른 상품의 점수를 낮추는 것(+0.019)이다.
+\end{abstract}
+\maketitle
+
+\section{데이터와 검증 방법}
+각 인스턴스에는 모르는 상품 하나에 대한 리뷰 5개가 있고, 나는 50,000개 중 상품 ID 10개를 반환한다(Recall@10).
+train 인스턴스 20,000개(정답 상품과 카테고리 경로)와 test 인스턴스 19,858개가 있다. 설계를 바꾼 사실이 네 가지 있었다.
+\emph{좁은 도메인:} 500개 leaf 카테고리가 모두 주방·가정·가구이고(Kitchen \& Dining에만 295개), 비슷한 상품이 많아서
+크기·개수·소재·브랜드 같은 작은 정보가 정답을 가른다.
+\emph{고르지 않은 메타데이터:} 제목은 평균 19단어, features는 127단어이고, 설명은 40\%가 비어 있다.
+\emph{시끄러운 쿼리:} 리뷰 하나가 79단어, 인스턴스당 약 400단어이고 배송이나 선물 얘기가 많다.
+\emph{중복 없음:} train 상품은 한 번씩만 나오고, test 상품도 test 안에서 반복되지 않는다.
+
+\textbf{dev 분할.} train 중 무작위 2,000개를 dev로 떼어 두고(seed 42) 나머지 18,000개("fit")로 학습했다.
+dev 쿼리도 Kaggle처럼 항상 전체 카탈로그를 검색한다.
+
+\textbf{버려야 했던 가설.} 처음에는 test 상품이 train에 없는 카탈로그 상품일 거라고 생각했다. dev 후보에서 fit 상품을
+빼니 튜닝한 BM25가 0.498에서 0.579로 뛰었다. 하지만 라벨 없이 test에서 확인할 수 있었다. dev 정확도가 가장 높은
+BM25 top-1 그룹(0.47--0.74)에서 test top-1 예측의 47--48\%가 train 상품이었는데, 두 집합이 겹치지 않는다면 불가능한
+일이다. 즉 test 상품의 약 절반은 train 상품이기도 해서 전체 카탈로그를 유지했다. 이것이 나중에 리뷰 이웃 단계(v13)가 됐다.
+
+\section{모델과 예측 방법}
+최종 해법은 여섯 단계다(그림~\ref{fig:framework}). 수업의 다단계 랭킹처럼, 뒤 단계일수록 비싸지만 정확하다.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum height=11mm, fill=#1},
+  box/.default=white, ar/.style={-{Stealth[length=2mm]}, semithick}]
+\node[box=gray!12] (rev) at (0,1.1) {5 reviews};
+\node[box=gray!12] (cat) at (0,-1.1) {catalog\\(title, store,\\features, desc.)};
+\node[box=blue!8] (bm) at (3.3,1.1) {BM25\\title$\times$5, store$\times$2\\$k_1{=}3,\ b{=}1$};
+\node[box=blue!8] (de) at (3.3,-1.1) {Contriever bi-encoder\\mean of 5 reviews\\(InfoNCE, hard neg.)};
+\node[box=blue!8] (rrf) at (6.3,0) {weighted\\RRF\\top-100};
+\node[box=orange!12] (lm) at (9.3,1.1) {LambdaMART v16\\41 features (BM25,\\dense, CEs, MaxSim,\\category/brand)};
+\node[box=red!10] (ce) at (9.3,-1.1) {per-review listwise\\cross-encoder\\(MiniLM-L12, v19)};
+\node[box=orange!12] (st) at (12.2,0) {stacking\\LambdaMART};
+\node[box=green!10] (dc) at (14.8,0) {v17\\one-to-one\\deconfliction};
+\node[box=green!10] (nb) at (17.4,0) {v13\\review-\\neighbour\\insertion};
+\node[box=gray!12] (out) at (19.8,0) {top-10\\product\\IDs};
+\draw[ar] (rev) -- (bm); \draw[ar] (rev) -- (de); \draw[ar] (cat) -- (de); \draw[ar] (cat) -- (bm);
+\draw[ar] (bm) -- (rrf); \draw[ar] (de) -- (rrf); \draw[ar] (rrf) -- (lm); \draw[ar] (rrf) -- (ce);
+\draw[ar] (lm) -- (st); \draw[ar] (ce) -- (st); \draw[ar] (st) -- (dc); \draw[ar] (dc) -- (nb); \draw[ar] (nb) -- (out);
+\end{tikzpicture}}
+\caption{최종 프레임워크. 파랑: 후보 생성, 주황/빨강: 재순위, 초록: test 세트 후처리.}
+\label{fig:framework}
+\end{figure}
+
+\textbf{1a단계: BM25.} 쿼리는 리뷰 5개를 이어 붙인 것이다. 문서는 제목 5번, 스토어 2번, 그다음 features와 설명으로,
+BM25F처럼 필드에 가중치를 주는 간단한 방법이다. $k_1{=}3.0$, $b{=}1.0$에서 강한 길이 정규화는 긴 feature 목록에 도움이 되고,
+큰 $k_1$은 여러 리뷰가 반복하는 상품 단어의 비중을 키운다.
+
+\textbf{1b단계: 집합 인코더 dense 검색.} \texttt{facebook/contriever-msmarco}에서 시작한다. 리뷰를 하나씩 인코딩하고(128 토큰)
+쿼리 벡터는 다섯 리뷰 벡터의 평균이다. 상품은 ``title. store. features. description''(256 토큰)으로 인코딩한다.
+잘리는 리뷰가 없고 순서도 상관없으며, 평균은 중심점처럼 작동해 리뷰들이 공유하는 것(상품)은 남고 엉뚱한 불평은 묻힌다.
+
+\textbf{하이브리드.} 가중 reciprocal-rank fusion $\alpha/r_{\text{BM25}} + (1-\alpha)/r_{\text{dense}}$, dev로 고른 $\alpha{=}0.2$.
+BM25는 정확한 토큰(``16 oz'', 브랜드)을, dense는 바꿔 말한 표현(``keeps coffee hot''과 ``double-wall insulated'')을 잡는다.
+하이브리드 상위 100개에 dev 쿼리의 94.6\%의 정답이 들어 있다.
+
+\textbf{2단계: 재순위 피처와 LambdaMART (v16).} 파인튜닝한 cross-encoder 2개(MiniLM-L6/L12), ColBERT식 late interaction(MaxSim),
+리뷰와 상품의 카테고리·브랜드 일치도, 필드별·리뷰별 BM25, dense 모델 3개의 코사인 점수에 쿼리 안 순위와 z-score를 더한
+41개 피처. 쿼리마다 맞는 가중치가 다르기 때문에(리뷰에 브랜드가 있으면 어휘, 모호하면 dense와 카테고리) LightGBM lambdarank가
+결합을 학습한다.
+
+\textbf{3단계: 리뷰별 listwise cross-encoder와 스태킹 (v19).} 틀린 top-1의 79\%가 정답과 같은 leaf 카테고리였으므로 어려운 건
+비슷한 상품끼리 구별하는 것이다. MiniLM-L12 cross-encoder가 \emph{리뷰 하나와 상품을 한 번에 하나씩} 읽고(잘리는 리뷰 없음)
+다섯 점수를 평균한다. 두 번째 LambdaMART가 이 점수를 v16 점수와 쌓는다.
+
+\textbf{4단계: test 겹침 해소 (v17).} test 인스턴스는 모두 다른 상품인데, test 쿼리의 41\%가 v16 top-1을 다른 test 쿼리와
+공유했다(dev는 6.6\%). 각 쿼리의 상위 100개 점수를 softmax로 확률 $p_q(i)$로 바꾸고(온도는 dev NLL로 맞춤) 다른 test 쿼리들이
+가져가는 상품의 점수를 낮춘다:
+\[ s'_q(i) = \log p_q(i) - g \cdot \log\Big(1 + \textstyle\sum_{q' \neq q} p_{q'}(i)\Big), \qquad g = 3. \]
+
+\textbf{5단계: 리뷰 이웃 삽입 (v13).} test 상품의 절반이 train 상품이므로, test 인스턴스에는 같은 상품의 train 인스턴스가 있을
+수 있다. 각 test 쿼리마다 가장 비슷한 train 리뷰 세트를 찾고(파인튜닝 코사인과 리뷰 텍스트 BM25), 일치가 충분히 강하면 그 정답
+상품을 top-10에 넣는다. ``충분히 강함''은 라벨 없이 정한다. test 유사도 분포를 null 분포(진짜 일치가 있을 수 없는, 다른 train
+인스턴스에 대해 검색한 쿼리)와 비교해 95\% Wilson 구간으로 local false-discovery rate를 추정하고, 일치 확률이 바뀌는 자리보다
+높을 때만 넣는다.
+
+\section{학습 과정}
+\textbf{전처리.} HTML 태그와 비디오 자리표시자를 지운다. BM25는 소문자화·토큰화하고 불용어를 뺀다. 신경망 모델은 정리된 원문을 쓴다.
+
+\textbf{리뷰 5개 사용법.} BM25는 이어 붙인 쿼리 하나(쿼리 5개 결합보다 좋음, 0.498 vs.\ 0.448). bi-encoder는 따로 인코딩한
+5개 리뷰의 평균으로, 파인튜닝 후 이어 붙이기보다 확실히 좋았고 review dropout이 가능하다. v19 cross-encoder는 리뷰마다 따로
+채점해 평균한다.
+
+\textbf{bi-encoder (v05, v06).} in-batch negative InfoNCE(배치 32, $\tau{=}0.05$), 가중치 공유, 2 epoch, AdamW $2\cdot10^{-5}$,
+배치 안의 같은 정답 상품은 마스킹. \emph{review dropout:} 매 스텝 무작위 3--5개 리뷰를 무작위 순서로 남겨 상품 하나가 여러
+쿼리가 된다. 내 dense·BM25 상위 30개에서 뽑은 \emph{hard negative}가 대부분의 이득을 줬고(0.5875→0.641),
+확신도가 높은 test 쿼리 1,367개(BM25와 dense가 일치, 그 마진에서 dev 정확도 0.90)로 한 \emph{self-training}이 조금 더 올렸다(0.6465).
+
+\textbf{속성 multi-task 학습 (v14).} 수업의 MtBERT를 따라 taxonomy 레벨·브랜드 헤드를 붙였다. 새 헤드에 별도 학습률($10^{-3}$)을
+줘도 공동 학습은 랭킹을 해쳐서, 최종 버전은 분리했다(랭킹 1 epoch 더, 그다음 고정 임베딩 위에서 헤드 학습): dense R@10 0.6685,
+레벨 1 정확도 0.93.
+
+\textbf{cross-encoder (v08, v11, v19).} 정답 상품과 내 1단계 순위에서 뽑은 negative로 이뤄진 그룹에 대한 listwise softmax
+cross-entropy(ListNet top-1). zero-shot MS MARCO cross-encoder는 혼자 0.394였고, LTR 파인튜닝으로 0.607(L6), 0.6625(L12, 512 토큰).
+v19에서는 쌍마다 리뷰 하나를 넣고, 그룹은 16개 상품(정답, 하이브리드 상위 30에서 10개, zero-shot 유사도로 고른 같은 leaf 상품 5개)이다.
+AWS L4 GPU에서 2 epoch(18,000 스텝, lr $2\cdot10^{-5}$, gradient checkpointing) 학습했고, 혼자서 하이브리드 상위 50개 기준
+\textbf{0.712}다.
+
+\textbf{LambdaMART (v09, v16, 스태킹).} 신경망 모델은 fit으로 학습해서 fit 점수가 과신되어 있다. 그래서 랭커는 dev 2,000개로
+5-fold CV와 early stopping으로 학습한다(lambdarank, NDCG@10 truncation 20, 학습률 0.03, leaf 31). 스태킹 랭커는 CV로 피처 집합을
+고른다(v16 + CE: 0.7405).
+
+\textbf{재현성.} seed는 42로 고정(Python, NumPy, PyTorch, LightGBM), 분할은 캐시되고, \texttt{run\_all.sh}와 AWS 스크립트로 제출
+파일을 다시 만든다.
+
+\section{실험 결과}
+\begin{table}[t]
+\caption{dev(따로 떼어 둔 2,000개 쿼리, 전체 카탈로그)와 Kaggle public 리더보드의 Recall@10. *는 가이드가 요구한 비교(BM25, dense 검색, learning-to-rank 파인튜닝).}
+\label{tab:main}
+\small
+\begin{tabular}{llccc}
+\toprule
+Ver. & Method & Dev R@10 & Dev R@100 & Kaggle \\
+\midrule
+v02 & BM25 default ($k_1{=}1.2$, $b{=}0.75$) * & 0.413 & 0.768 & 0.435 \\
+v03 & BM25 tuned (title$\times$5, store$\times$2, $k_1{=}3$, $b{=}1$) * & 0.498 & 0.830 & 0.520 \\
+v04 & Dense zero-shot Contriever, mean of reviews * & 0.407 & 0.784 & 0.434 \\
+v04 & Hybrid BM25 + zero-shot dense & 0.511 & 0.859 & 0.541 \\
+v05 & Dense fine-tuned (InfoNCE, review dropout) * & 0.5875 & 0.9265 & 0.608 \\
+v05 & Hybrid BM25 + fine-tuned dense & 0.621 & 0.930 & 0.633 \\
+v06 & Hybrid + hard negatives + self-training & 0.6555 & 0.941 & 0.685 \\
+v07 & + category re-rank & 0.6605 & 0.9445 & 0.688 \\
+v08 & Cross-encoder listwise LTR + stage-1 score * & -- & -- & 0.698 \\
+v09 & LambdaMART, 27 features * & 0.6965 & 0.941 & 0.716 \\
+v13 & v09 + review-neighbour insertion & -- & -- & 0.729 \\
+v14 & Hybrid with aspect-infused dense & 0.678 & 0.9455 & 0.698 \\
+v15 & Late interaction (MaxSim) + stage-1 & 0.658 & -- & 0.686 \\
+v16 & LambdaMART v2 (41 features) + v13 & 0.7165 & 0.946 & 0.742 \\
+v17 & v16 + deconfliction ($g{=}3$) + v13 & -- & -- & 0.761 \\
+v18 & 5-fold bi-encoders, LambdaMART on 20k queries & 0.6575 & -- & 0.695 \\
+\textbf{v19} & \textbf{+ per-review listwise CE (stacked) + v17 + v13} & \textbf{0.7405} & \textbf{0.9475} & \textbf{0.779} \\
+v21 & v19 + CE self-trained with test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+표~\ref{tab:main}에 모든 단계를 정리했다. v09까지는 dev와 Kaggle이 같이 움직여 dev가 좋은 지표였다. 가장 큰 이득은 BM25 튜닝
+(Kaggle +0.085), bi-encoder 파인튜닝(zero-shot 대비 +0.17), hard negative와 self-training(+0.05), LambdaMART 결합(+0.03)이었다.
+그 뒤 모델 변경(v11, v14, v15)은 Kaggle을 $\pm$0.01 이하로만 움직였고, test 세트 두 단계가 +0.045(0.716→0.761)를 더했다.
+리뷰별 cross-encoder가 마지막 +0.018을 줬다.
+
+\textbf{ablation과 실패한 시도.}
+\begin{itemize}
+\item \emph{v16 피처 그룹:} 모든 변형이 0.003 안(0.7125--0.7165)이라 2,000개 쿼리의 잡음($\pm$0.01)보다 작았다. 랭커는 그런 종류의 피처가 아니라 학습 데이터에 막혀 있었다.
+\item \emph{랭커에 데이터 더 주기 (v18):} LambdaMART가 20,000개로 배우도록 bi-encoder를 5-fold로 다시 학습했더니 dev가 0.6575로 떨어졌다. 쿼리 10배로도 약해진 피처를 메우지 못했다.
+\item \emph{카테고리 필터:} 쿼리의 상위 10개 예측 leaf가 정답을 98\% 포함하지만, 필터링은 dense R@10을 낮췄다(0.561→0.553). 카테고리는 비슷한 상품을 구별하지 못해서 학습과 피처에만 쓴다.
+\item \emph{LambdaMART 대신 랜덤 포레스트:} 같은 fold에서 0.706(RF), 0.7115(extra trees) vs.\ 0.709.
+\item \emph{더 큰 cross-encoder (v20, ELECTRA-base):} 4배 느려서 4시간에 1 epoch의 35\%만 보고 혼자 0.66, 중단.
+\item \emph{dev를 속인 self-training (v21):} pseudo label을 붙인 test 쿼리 2,885개로 한 번 더 학습하니 dev는 올랐지만(0.7405→0.7430) Kaggle은 떨어졌다(0.779→0.775). test 쿼리 일부를 본 모델은 test를 dev와 다르게 채점하는데, dev로 학습한 스태커와 dev로 맞춘 온도는 이를 볼 수 없다. BM25 negative도 너무 쉬웠다(혼자 0.712→0.696).
+\item \emph{라벨 없이 v17 확인:} train 20,000개(역시 모두 다른 상품)에서 겹침 해소가 BM25 R@10을 0.498에서 0.560으로 올려서, 제출 전에 믿을 수 있었다.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\linewidth]{figures/v10_recall_by_category.png}\hfill
+\includegraphics[width=0.49\linewidth]{figures/v16_feature_importance.png}
+\caption{왼쪽: 최상위 카테고리별 dev Recall@10. 오른쪽: LambdaMART v16 피처 중요도(gain).}
+\label{fig:analysis}
+\end{figure}
+
+\section{사례 분석과 논의}
+\textbf{성공: 향 (TR15732).} 리뷰에 향이 ``행운을 가져다줬다''는 말과 튜브·상자 얘기가 있다. 정답 ``Good Luck -- Box of Six
+20 Gram Tubes -- HEM Incense''가 1위다. ``good luck''이 여러 리뷰와 제목에 모두 있어 제목 가중 BM25가 크게 보상했고, 튜브·상자
+얘기도 제목과 맞는다. 2, 3위도 다른 HEM 제품이라 브랜드와 상품 종류도 맞혔다.
+
+\textbf{성공: 벽난로 도구 (TR13511).} 브랜드를 말하는 리뷰가 없지만(``도구가 많고 아주 무겁다'', ``삽'', ``부지깽이'')
+SHINESTAR 5종 세트가 1위다. dense와 카테고리 신호가 쿼리를 Fireplace Tools에 넣었고, ``heavy duty''와 나열된 도구가 다른
+5종 세트보다 이 제목과 더 잘 맞았다.
+
+\textbf{실패: 마크라메 사진 디스플레이 (TR00670).} 리뷰는 ``귀엽다'', ``벽 장식'', ``DIY'', 12살 딸이 사진을 걸었다는 내용이다.
+정답(Bealuffe 마크라메 디스플레이)은 44위로, 다른 브랜드의 마크라메 사진 디스플레이 두 개에 밀렸다. 색·크기·브랜드가 전혀
+없어서 구별할 수 없다. 이게 전형적인 오류다. 실패 중 top-1이 정답과 같은 스토어인 경우는 3.0\%뿐이라, 혼동은 다른 브랜드의
+비슷한 상품과 일어난다.
+
+\textbf{실패: 촛대 (TR12005).} 리뷰는 유약, 빈티지 느낌, 큰 초는 안 맞는다는 얘기다. 정답인 세라믹 촛대는 12위이고 상위 3개는
+금속 촛대였다. ``ceramic''이라는 단어는 없고 ``glaze''에서 추론해야 한다. 예전 cross-encoder는 리뷰마다 앞 45단어만 봤는데,
+리뷰를 통째로 읽게 한 것이 바로 v19 cross-encoder가 고친 부분이다.
+
+\textbf{오류 분석.} v09의 dev 실패 중 19\%는 1단계 누락(정답이 상위 100개에 없음), 81\%는 순위 오류다. Recall은 상품이 일반적이고
+리뷰에 크기가 잘 안 나오는 Storage \& Organization(0.56)과 Furniture(0.59)에서 가장 낮고, Home D\'ecor(0.73)와 Kitchen \& Dining
+(0.72)에서 가장 높다(그림~\ref{fig:analysis}).
+
+\textbf{배운 점.} (1) 쓸모없는 리뷰가 쿼리를 희석한다. 리뷰별 가중치 학습이 자연스러운 다음 단계다. (2) 비슷한 상품이 천장을 만들고,
+Recall@10은 비슷한 상품 여러 개가 10칸에 들어가서 도움이 된다. (3) 잘림이 정보를 가리므로 리뷰를 하나씩 채점한 게 중요했다.
+(4) dev 2,000개로 학습한 랭커는 금방 포화된다. (5) test 세트의 구조(상품 중복 없음, train과의 겹침)는 단일 쿼리 모델이 무시하는
+정보이고, 이를 쓴 것이 마지막 주의 어떤 모델 변경보다 더 올렸다. (6) test 쿼리로 학습한 것은 dev로 학습한 스태커의
+dev$\rightarrow$test 연결을 깬다.
+
+\section{결론, 재현성, LLM 사용}
+리뷰 5개로 비슷한 상품 50,000개 중 하나를 맞히려면 여러 방법이 함께 필요했다. recall을 위한 튜닝된 어휘 검색기와 집합 dense 인코더,
+세부를 위한 cross-encoder(특히 리뷰를 하나씩 읽는 것), 그리고 각 신호를 언제 믿을지 배우는 LambdaMART다. 가장 도움이 된 결정은
+BM25 길이 정규화 튜닝, review dropout을 쓴 집합 인코딩, 리뷰별 listwise cross-encoding, 그리고 모든 dev 지름길을 쓰기 전에 test 분포로
+확인한 것이다.
+
+\textbf{재현성.} 저장소(\texttt{quasi-a/20262R0136DATA30400})에 버전별 노트북, \texttt{src/}의 공용 코드, \texttt{scripts/}의 AWS
+스크립트, \texttt{run\_all.sh}가 있다. v01--v17은 Mac mini(Apple GPU, MPS), v18--v23은 AWS SageMaker 노트북(L4 GPU)에서 돌렸다.
+
+\textbf{사전학습 모델.} \texttt{facebook/contriever-msmarco}, \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2}, \texttt{-L-12-v2}
+(중단한 v20에서는 \texttt{ms-marco-electra-base}). CCNet, Wikipedia, MS MARCO로 학습됐고 Amazon 상품 데이터로 파인튜닝된 것은 없다.
+
+\textbf{LLM 사용.} 외부 LLM API 호출은 하지 않았고(허용된 GPT-4o mini 1,000회 중 0회), 리뷰 텍스트를 외부 서비스에 보내지 않았다.
+코드 작성·디버깅과 이 보고서의 초안·다듬기에 LLM 도우미를 썼고, 모든 내용과 숫자는 직접 확인했다.
+\end{document}
