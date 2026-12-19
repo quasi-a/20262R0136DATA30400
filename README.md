@@ -3,7 +3,7 @@
 Given five reviews of one product, I retrieve the correct product out of 50,000 catalog items (metric: Recall@10).
 
 **Best Kaggle public score: 0.779** (0.77903, `2022320320_final10.csv`: v19 cross-encoder stacked with v16, then v17 + v13).
-The notebook-only pipeline (`run_all.sh`, no GPU server) gets 0.761.
+`run_all.sh` reproduces it end-to-end (see "How to reproduce").
 
 ## My final method
 
