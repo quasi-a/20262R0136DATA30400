@@ -166,7 +166,9 @@ v16 & LambdaMART v2 (41 features) + v13 & 0.7165 & 0.946 & 0.742 \\
 v17 & v16 + deconfliction ($g{=}3$) + v13 & -- & -- & 0.761 \\
 v18 & 5-fold bi-encoders, LambdaMART on 20k queries & 0.6575 & -- & 0.695 \\
 \textbf{v19} & \textbf{+ per-review listwise CE (stacked) + v17 + v13} & \textbf{0.7405} & \textbf{0.9475} & \textbf{0.779} \\
+v20 & second cross-encoder (ELECTRA-base), alone, top-30 & 0.6605 & -- & stopped \\
 v21 & v19 + CE self-trained with test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
+v24 & per-review CE rerun on my Mac (smaller) + v16, stacked & 0.718 & 0.946 & not submitted \\
 \bottomrule
 \end{tabular}
 \end{table}

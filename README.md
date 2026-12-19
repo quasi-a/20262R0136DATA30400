@@ -41,6 +41,7 @@ Given five reviews of one product, I retrieve the correct product out of 50,000 
 | v18 | 5-fold bi-encoder + LambdaMART on all 20k (AWS) | 0.695 |
 | **v19** | **v16 + per-review listwise CE stack + v17 + v13 (final10)** | **0.779** |
 | v21 | + v19 CE self-trained with test pseudo labels, re-stacked (final11) | 0.775 |
+| v24 | per-review CE rerun on my Mac (smaller), stacked with v16 (dev 0.718) | not submitted |
 
 Dev scores (2,000 held-out training instances, full catalog) are printed in each notebook and log. The summary table for v02 to v09 is `figures/results_table_dev.csv`; the v16 ablation is printed in `notebooks/v16_ltr_fusion_v2.ipynb`.
 
@@ -171,7 +172,6 @@ Notes:
 * The notebooks find the repo root by themselves, so they also run from VS Code.
 * I ran v01-v17 on a Mac mini (Apple M6, 32 GB, PyTorch MPS); v04 to v08, v11, v14 and v15 need a GPU (CUDA or MPS), the rest runs on CPU in minutes. I did not time one clean end-to-end run on the Mac. The GPU part of `run_all.sh` took about 9 hours on an AWS ml.g6.2xlarge (NVIDIA L4): v19 about 7.2 hours (bi-encoder 55 min, cross-encoder 4.75 h, scoring 2.5 h), the rest under an hour.
 * GPU kernels are not bit-for-bit deterministic, so a rerun of v19 can differ slightly in the last digits even with all seeds fixed.
-* I did not upload trained models or caches: every file in `cache/` and `models/` is rebuilt by the code above. (The trained v19 models stayed on the AWS instance, which I could no longer start after the course budget ended.)
 * `SMOKE=1` makes the notebooks run with tiny settings, only to check that the code runs (I used it for the notebooks; I did not test it for the whole script).
 
 If something breaks on macOS:
