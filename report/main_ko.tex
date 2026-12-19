@@ -179,6 +179,7 @@ v21 & v19 + CE self-trained with test pseudo labels & 0.7430 & 0.9475 & 0.775 \\
 \item \emph{LambdaMART 대신 랜덤 포레스트:} 같은 fold에서 0.706(RF), 0.7115(extra trees) vs.\ 0.709.
 \item \emph{더 큰 cross-encoder (v20, ELECTRA-base):} 4배 느려서 4시간에 1 epoch의 35\%만 보고 혼자 0.66, 중단.
 \item \emph{dev를 속인 self-training (v21):} pseudo label을 붙인 test 쿼리 2,885개로 한 번 더 학습하니 dev는 올랐지만(0.7405→0.7430) Kaggle은 떨어졌다(0.779→0.775). test 쿼리 일부를 본 모델은 test를 dev와 다르게 채점하는데, dev로 학습한 스태커와 dev로 맞춘 온도는 이를 볼 수 없다. BM25 negative도 너무 쉬웠다(혼자 0.712→0.696).
+\item \emph{맥에서 다시 돌린 작은 버전 (v24):} AWS 예산이 끝난 뒤 리뷰별 cross-encoder를 맥에서 다시 학습했다(2.5시간, 1 epoch의 3분의 1, v16 상위 20개). 혼자 0.7025, v16과 쌓아도 0.718이라 final10을 유지했다.
 \item \emph{라벨 없이 v17 확인:} train 20,000개(역시 모두 다른 상품)에서 겹침 해소가 BM25 R@10을 0.498에서 0.560으로 올려서, 제출 전에 믿을 수 있었다.
 \end{itemize}
 
